@@ -55,6 +55,11 @@ var arrowDownIcon = lineIcon(`<line x1="12" y1="5" x2="12" y2="19"/><polyline po
 var starIcon = solidIcon(`<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>`)
 var pinIcon = lineIcon(`<path d="M9 3h6l-1 5 4 4H6l4-4z"/><line x1="12" y1="12" x2="12" y2="21"/>`)
 var puzzleIcon = lineIcon(`<path d="M9 3h6v3h3v6h-3v3H9v-3H6V6h3z"/>`)
+var debugIcon = lineIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>`)
+var pauseIcon = lineIcon(`<rect x="7" y="5" width="3" height="14" rx="1"/><rect x="14" y="5" width="3" height="14" rx="1"/>`)
+var stepOverIcon = lineIcon(`<path d="M5 5a9 9 0 0 1 13 7"/><polyline points="13 12 18 12 18 7"/><line x1="12" y1="20" x2="12" y2="13"/>`)
+var stepInIcon = lineIcon(`<line x1="12" y1="4" x2="12" y2="14"/><polyline points="8 10 12 14 16 10"/><line x1="5" y1="19" x2="19" y2="19"/>`)
+var stepOutIcon = lineIcon(`<line x1="12" y1="14" x2="12" y2="4"/><polyline points="8 8 12 4 16 8"/><line x1="5" y1="19" x2="19" y2="19"/>`)
 var infoIcon = lineIcon(`<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="12" y1="7.5" x2="12.01" y2="7.5"/>`)
 var pencilIcon = lineIcon(`<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>`)
 var playIcon = lineIcon(`<polygon points="6 4 20 12 6 20 6 4"/>`)
@@ -637,6 +642,12 @@ func (a *app) view(c *ui.Context) {
 						label.Cursor(ui.CursorPointer)
 					}
 				}
+				if text := a.debugStatus(); text != "" {
+					if quiet(c, text, false, p) {
+						a.showBottom = true
+						a.bottomTab = "debug"
+					}
+				}
 				if f := a.active(); f != nil {
 					path := f.path
 					if rel, err := a.relativePath(a.root, path); err == nil {
@@ -904,6 +915,9 @@ func (a *app) editorPane(c *ui.Context, p palette, pane int) {
 		a.autoSaveOnChange(f)
 		a.styleEditor(f.state)
 		a.lspEditor(f)
+		a.debugMarks(f)
+		tab := f
+		f.state.OnGutterClick = func(line int) { a.debugGutterClick(tab, line) }
 		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 			view := editor.View(c, f.state).FillHeight().Grow(1).MinWidth(0)
 			if pane == a.focusPane {

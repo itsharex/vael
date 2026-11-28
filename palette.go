@@ -72,6 +72,18 @@ func (a *app) commands() []command {
 		{title: "Git：提交已暂存的更改", hint: "使用暂存区内容创建提交", run: func() { a.sidebar = true; a.section = "commit" }},
 		{title: "Git：查看日志", hint: "提交图、筛选与文件变更", run: a.showLog},
 		{title: "视图：问题", hint: "代码里的问题列表", run: func() { a.showBottom = true; a.bottomTab = "problems" }},
+		{title: "调试：开始或继续", hint: "F5，运行选中的调试配置", run: a.debugContinue},
+		{title: "调试：暂停", hint: "F6，停在当前行", run: func() {
+			if a.debug != nil {
+				a.debug.pause()
+			}
+		}},
+		{title: "调试：单步跳过", hint: "F10", run: func() { a.debugStep("next") }},
+		{title: "调试：单步进入", hint: "F11", run: func() { a.debugStep("stepIn") }},
+		{title: "调试：单步跳出", hint: "Shift+F11", run: func() { a.debugStep("stepOut") }},
+		{title: "调试：停止", hint: "Shift+F5，结束程序与适配器", run: a.debugStop},
+		{title: "调试：切换断点", hint: "F9，当前行", run: a.debugToggleHere},
+		{title: "调试：面板", hint: "调用栈、变量与输出", run: func() { a.showBottom = true; a.bottomTab = "debug" }},
 		{title: "Git：切换分支…", hint: "搜索分支与 Git 操作", run: func() { a.branchMenuOpen = true; a.loadBranches() }},
 		{title: "Git：新建分支…", hint: "创建并切换到一个新分支", run: func() { a.branchPrompt = &branchPrompt{} }},
 		{title: "Git：检出标签或修订…", hint: "检出标签、提交或远程分支", run: func() { a.revisionPrompt = &revisionPrompt{} }},

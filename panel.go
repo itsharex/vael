@@ -97,6 +97,10 @@ var panels = []panel{
 		Position: panelBottom, View: (*app).problemView,
 		Badge: func(a *app) string { return a.problemBadge() },
 	},
+	{
+		ID: "debug", Name: "调试", Tip: "面板：调试", Title: "调试", Icon: debugIcon,
+		Position: panelBottom, View: (*app).debugView,
+	},
 	// The panels no bar shows: the command palette opens them.
 	{
 		ID: "search", Name: "项目搜索", Hidden: true, Position: panelLeft,

@@ -483,6 +483,7 @@ func (a *app) restoreFiles(s workspace.Session) {
 			}
 			for _, tab := range a.tabs {
 				a.refreshDiffBase(tab)
+				a.debugMarks(tab)
 			}
 		})
 	}()

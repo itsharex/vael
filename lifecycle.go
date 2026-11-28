@@ -272,4 +272,7 @@ func (a *app) shutdown() {
 	}
 	a.stopAgent()
 	a.stopLSP()
+	if a.debug != nil {
+		a.debug.stop()
+	}
 }

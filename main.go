@@ -146,6 +146,20 @@ func (a *app) menus() {
 			}),
 			item("检查更新…", "", a.showUpdates),
 		}},
+		{Label: "调试", Submenu: []*mygo.MenuItem{
+			item("开始或继续", "F5", a.debugContinue),
+			item("暂停", "F6", func() {
+				if a.debug != nil {
+					a.debug.pause()
+				}
+			}),
+			item("停止", "Shift+F5", a.debugStop),
+			item("单步跳过", "F10", func() { a.debugStep("next") }),
+			item("单步进入", "F11", func() { a.debugStep("stepIn") }),
+			item("单步跳出", "Shift+F11", func() { a.debugStep("stepOut") }),
+			item("切换断点", "F9", a.debugToggleHere),
+			item("调试面板", "", func() { a.showBottom = true; a.bottomTab = "debug" }),
+		}},
 		{Label: "视图", Submenu: []*mygo.MenuItem{
 			item("项目全文搜索", "CmdOrCtrl+Shift+F", func() { a.sidebar = true; a.section = "search" }),
 			item("显示/隐藏侧栏", "CmdOrCtrl+B", func() { a.sidebar = !a.sidebar }),
