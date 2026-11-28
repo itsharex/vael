@@ -257,16 +257,22 @@ func TestAHistorySessionOpensInANewPanelTab(t *testing.T) {
 
 func TestChatPeriodPutsTheDaysInGroups(t *testing.T) {
 	now := time.Now()
-	when := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	// A day ago is the day before, whatever the hour: the test stays the same
+	// at midnight.
+	when := func(days, hour int) string {
+		day := now.AddDate(0, 0, -days)
+		y, m, d := day.Date()
+		return time.Date(y, m, d, hour, 0, 0, 0, day.Location()).Format(time.RFC3339)
+	}
 	for _, test := range []struct {
 		at   string
 		want string
 	}{
-		{when(time.Hour), "今天"},
-		{when(28 * time.Hour), "昨天"},
-		{when(4 * 24 * time.Hour), "最近 7 天"},
-		{when(20 * 24 * time.Hour), "最近 30 天"},
-		{when(200 * 24 * time.Hour), "更早"},
+		{when(0, 1), "今天"},
+		{when(1, 12), "昨天"},
+		{when(4, 12), "最近 7 天"},
+		{when(20, 12), "最近 30 天"},
+		{when(200, 12), "更早"},
 	} {
 		if got := chatPeriod(test.at, now); got != test.want {
 			t.Errorf("%s became %q, not %q", test.at, got, test.want)
