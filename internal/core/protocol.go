@@ -56,6 +56,7 @@ const (
 	FeatureSymbols   = "symbols"    // the declarations of the project
 	FeatureClone     = "clone"      // cloning a repository into a folder
 	FeatureLSP       = "lsp"        // language servers the editor speaks to
+	FeatureDAP       = "dap"        // debug adapters the editor speaks to
 )
 
 // RequiredFeatures are what the editor needs of a core.

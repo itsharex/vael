@@ -46,6 +46,8 @@ type params struct {
 	Interval  int                        `json:"interval,omitempty"`
 	Limit     int                        `json:"limit,omitempty"`
 	Stream    uint64                     `json:"stream,omitempty"`
+	Port      int                        `json:"port,omitempty"`
+	Wait      int                        `json:"wait,omitempty"`
 }
 
 // Service runs the operations of the editor, with the permissions of the
@@ -69,7 +71,7 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 	case "info":
 		home, err := os.UserHomeDir()
 		return Info{ProtocolVersion, home, []string{
-			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP,
+			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP,
 		}}, err
 	case "stat":
 		info, err := os.Stat(p.Path)

@@ -25,7 +25,9 @@ type Server struct {
 	streams    map[uint64]*serverStream
 	nextStream uint64
 	// lsps are the language servers the streams run.
-	lsps   map[uint64]*lspProcess
+	lsps map[uint64]*lspProcess
+	// daps are the debug adapters the streams run, and the sessions they listen on.
+	daps   map[uint64]*dapProcess
 	closed bool
 	// ctx is the life of the server: what the streams it holds last as
 	// long as, not as long as the request that began them.
@@ -164,6 +166,15 @@ func (s *Server) answer(ctx context.Context, m Message) {
 		return
 	case "lsp/write":
 		s.writeLSP(m)
+		return
+	case "dap":
+		s.startDAPStream(ctx, m)
+		return
+	case "dap/write":
+		s.writeDAP(m)
+		return
+	case "dap/tcp":
+		s.dialDAPStream(ctx, m)
 		return
 	}
 	result, err := s.service.Handle(ctx, m.Method, m.Params)

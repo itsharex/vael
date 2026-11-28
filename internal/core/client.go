@@ -282,3 +282,54 @@ func (l *LSP) Messages() <-chan Message { return l.stream.Messages() }
 
 // Close ends the server.
 func (l *LSP) Close() error { return l.stream.Close() }
+
+// DAP is a debug session the core runs for a project: the editor writes the
+// protocol to the adapter, and what it prints comes back as the messages of the
+// stream. The core runs the adapter where the files are, so the debug adapter of
+// a remote project runs there too, beside the program it debugs.
+type DAP struct {
+	client *Client
+	stream Subscription
+}
+
+// DAP starts a debug adapter in a project directory, which listens for a session
+// on a port of its own. The adapter lasts until the DAP is closed, which ends its
+// process, and what it started.
+func (c *Client) DAP(ctx context.Context, root, command string, args []string) (*DAP, error) {
+	streaming, ok := c.transport.(Streaming)
+	if !ok {
+		return nil, &Errorf{Code: CodeUnsupported, Err: errNoStream}
+	}
+	subscription, err := streaming.Subscribe(ctx, "dap", params{Root: root, Text: command, Args: args})
+	if err != nil {
+		return nil, err
+	}
+	return &DAP{client: c, stream: subscription}, nil
+}
+
+// DialDAP connects to a debug session an adapter of this machine listens for on a
+// port, as DLV does: the port is tried for wait, as the adapter starts.
+func (c *Client) DialDAP(ctx context.Context, port int, wait time.Duration) (*DAP, error) {
+	streaming, ok := c.transport.(Streaming)
+	if !ok {
+		return nil, &Errorf{Code: CodeUnsupported, Err: errNoStream}
+	}
+	subscription, err := streaming.Subscribe(ctx, "dap/tcp", params{Port: port, Wait: int(wait / time.Millisecond)})
+	if err != nil {
+		return nil, err
+	}
+	return &DAP{client: c, stream: subscription}, nil
+}
+
+// Write sends what the editor writes to the adapter, as the bytes of the protocol
+// it speaks.
+func (d *DAP) Write(ctx context.Context, data string) error {
+	return d.client.transport.Call(ctx, "dap/write", params{Stream: d.stream.Stream(), Text: data}, nil)
+}
+
+// Messages are what the adapter prints: "dap/output" with the data it wrote, and
+// "dap/exit" with what it said when it ended.
+func (d *DAP) Messages() <-chan Message { return d.stream.Messages() }
+
+// Close ends the session, and the adapter with it.
+func (d *DAP) Close() error { return d.stream.Close() }
