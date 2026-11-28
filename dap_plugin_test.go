@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"vael/internal/core"
 	"vael/internal/workspace"
@@ -310,5 +311,27 @@ func TestTemplatesFollowTheLanguageOfTheFile(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the Python debugger is not offered for a Python file")
+	}
+}
+
+func TestThePanelShowsTheInstalls(t *testing.T) {
+	a := newApp()
+	defer a.shutdown()
+	a.root = t.TempDir()
+	a.showBottom, a.bottomTab = true, "debug"
+	a.debugInstallOpen = true
+	tt := ui.NewTester(a.view, 1280, 840)
+	tt.Frame()
+	shown := tt.Texts()
+	want := map[string]bool{"调试工具": false, "Go (Delve)": false}
+	for _, text := range shown {
+		if _, ok := want[text]; ok {
+			want[text] = true
+		}
+	}
+	for text, found := range want {
+		if !found {
+			t.Fatalf("%q is not drawn: %v", text, shown)
+		}
 	}
 }
