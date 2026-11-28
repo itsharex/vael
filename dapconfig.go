@@ -6,19 +6,25 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strings"
+
+	"vael/internal/workspace"
 )
 
 // Debugging: a project keeps its debug configurations as VS Code does, in
 // .vscode/launch.json, and the editor runs one of them against the debug adapter
-// of its language, which speaks DAP on the port the adapter listens on. Vael does
-// not install adapters: one that is not there is said so, with the command that
-// installs it.
+// of its language, which speaks DAP on the port the adapter listens on.
+//
+// Which debuggers there are, and how their tools are installed, is the editor's
+// and its plugins': a plugin brings a debugger as it brings a theme, and the
+// debugger of a type the editor knows takes its place.
 
 // launchJSON is the file a project keeps its debug configurations in.
 const launchJSON = ".vscode/launch.json"
 
-// dapConfig is a debug configuration as the project wrote it.
+// dapConfig is a debug configuration as the project, or an adapter of it, says.
 type dapConfig struct {
 	Name    string
 	Type    string
@@ -26,9 +32,11 @@ type dapConfig struct {
 	Program string
 	// Body is the configuration as written, which the adapter is sent.
 	Body map[string]any
+	// plugin is the plugin whose debugger offers it, if one does.
+	plugin string
 }
 
-// dapAdapter is a debug adapter Vael knows: what it debugs, and how it listens.
+// dapAdapter is a debugger Vael offers: what it debugs, and how it starts.
 type dapAdapter struct {
 	Language string
 	Type     string
@@ -37,27 +45,22 @@ type dapAdapter struct {
 	// Args are what the adapter starts with, where %d is the port it listens
 	// on.
 	Args []string
-	// Install is how the adapter is installed where it is not.
-	Install string
+	// Install is how the tool of the adapter is installed where it is not.
+	Install *dapInstall
+	// Configurations are the launch.json configurations it offers as defaults.
+	Configurations []map[string]any
+	// plugin is the plugin that brings it, "" for the editor's own.
+	plugin string
+	// builtin says the editor brings it, and a plugin of its type replaces it.
+	builtin bool
 }
 
-// debugAdapters are the adapters Vael knows.
-var debugAdapters = []dapAdapter{
-	{
-		Language: "go", Type: "go", Name: "Delve",
-		Command: "dlv", Args: []string{"dap", "--listen=127.0.0.1:%d"},
-		Install: "go install github.com/go-delve/delve/cmd/dlv@latest",
-	},
-}
-
-// dapAdapterOf is the adapter of a type of debug configurations.
-func dapAdapterOf(kind string) (dapAdapter, bool) {
-	for _, adapter := range debugAdapters {
-		if adapter.Type == kind {
-			return adapter, true
-		}
-	}
-	return dapAdapter{}, false
+// dapInstall is how the tool of an adapter is installed: a command the shell runs,
+// or a package downloaded and unpacked under the tools directory.
+type dapInstall struct {
+	Label    string
+	Command  string
+	Download *workspace.PluginDebuggerDownload
 }
 
 // dapConfigs reads the debug configurations a project brings.
@@ -198,24 +201,201 @@ func dapFreePort() int {
 	return port
 }
 
-// dapGoConfig is the configuration of a Go project that brings none: the package
-// of the project, as `dlv dap` launches it.
-func (a *app) dapGoConfig() dapConfig {
-	program := a.root
-	if a.active() != nil && strings.HasSuffix(a.active().path, ".go") {
-		program = filepath.Dir(a.active().path)
+// dapAdapterOf is the adapter of a type of debug configurations: the one a plugin
+// brings of it, else the one the editor knows.
+func (a *app) dapAdapterOf(kind string) (dapAdapter, bool) {
+	adapters := a.dapAdapters()
+	for _, adapter := range adapters {
+		if adapter.Type == kind && !adapter.builtin {
+			return adapter, true
+		}
 	}
-	return dapConfig{
-		Name: "Go · 当前包", Type: "go", Request: "launch", Program: program,
-		Body: map[string]any{
-			"name": "Go · 当前包", "type": "go", "request": "launch", "mode": "debug", "program": program,
-		},
+	for _, adapter := range adapters {
+		if adapter.Type == kind {
+			return adapter, true
+		}
 	}
+	return dapAdapter{}, false
 }
 
-// dapConfigLabel is what the palette and the panel call a configuration.
-func dapConfigLabel(config dapConfig) string {
-	return fmt.Sprintf("%s（%s）", config.Name, config.Request)
+// dapAdapters are the adapters the editor offers: those of its own, and those of
+// the plugins that are on, sorted by the name they show.
+func (a *app) dapAdapters() []dapAdapter {
+	adapters := append([]dapAdapter(nil), debugAdapters...)
+	for _, item := range a.plugins {
+		if item.disabled || item.manifest.Name == "" {
+			continue
+		}
+		for _, spec := range item.manifest.Debuggers() {
+			adapter := dapAdapterFromPlugin(item.manifest.Name, spec)
+			// A plugin of a type the editor brings takes its place.
+			replaced := false
+			for i, known := range adapters {
+				if known.Type == adapter.Type {
+					adapters[i] = adapter
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				adapters = append(adapters, adapter)
+			}
+		}
+	}
+	sort.SliceStable(adapters, func(i, j int) bool { return adapters[i].Name < adapters[j].Name })
+	return adapters
+}
+
+// dapAdapterFromPlugin reads the adapter of a plugin's debugger.
+func dapAdapterFromPlugin(plugin string, spec workspace.PluginDebugger) dapAdapter {
+	adapter := dapAdapter{
+		Language:       firstOf(spec.Languages),
+		Type:           spec.Type,
+		Name:           spec.Label,
+		Command:        spec.Command,
+		Args:           append([]string(nil), spec.Args...),
+		plugin:         plugin,
+		Configurations: spec.Configurations,
+	}
+	if install := spec.Install; install != nil {
+		adapter.Install = &dapInstall{Label: install.Label, Download: install.Download}
+		if install.Command != "" {
+			adapter.Install.Command = install.Command
+		} else {
+			for _, entry := range install.Commands {
+				if entry.OS == "" || entry.OS == runtime.GOOS {
+					adapter.Install.Command = entry.Command
+					break
+				}
+			}
+		}
+		if adapter.Install.Label == "" {
+			adapter.Install.Label = adapter.Install.Command
+		}
+	}
+	return adapter
+}
+
+// firstOf is the first of the values, or "".
+func firstOf(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+// dapToolPath is where the tool of an adapter is when the editor downloaded it.
+func (a *app) dapToolPath(adapter dapAdapter) string {
+	if a.toolsDir == "" || adapter.Install == nil || adapter.Install.Download == nil {
+		return ""
+	}
+	bin := adapter.Install.Download.Bin
+	if strings.TrimSpace(bin) == "" {
+		bin = adapter.Command
+	}
+	bin = filepath.FromSlash(bin)
+	if filepath.IsAbs(bin) {
+		return filepath.Clean(bin)
+	}
+	return filepath.Join(a.toolsDir, adapter.Type, bin)
+}
+
+// dapAdapterCommand is the program of an adapter: the tool the editor downloaded
+// when it did, else the one the system finds.
+func (a *app) dapAdapterCommand(adapter dapAdapter) string {
+	if path := a.dapToolPath(adapter); path != "" {
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return path
+		}
+	}
+	return adapter.Command
+}
+
+// dapTemplateConfigs are the configurations the adapters offer as the defaults of
+// a project that brings none, with their variables replaced. A language keeps the
+// adapters that debug it; none keeps every adapter.
+func (a *app) dapTemplateConfigs(language string) []dapConfig {
+	var configs []dapConfig
+	seen := map[string]bool{}
+	for _, adapter := range a.dapAdapters() {
+		if language != "" && adapter.Language != "" && adapter.Language != language {
+			continue
+		}
+		for _, body := range adapter.Configurations {
+			name, _ := body["name"].(string)
+			if name == "" {
+				name = adapter.Name
+			}
+			if seen[adapter.Type+"\x00"+name] {
+				continue
+			}
+			seen[adapter.Type+"\x00"+name] = true
+			filled := map[string]any{}
+			for key, value := range body {
+				filled[key] = value
+			}
+			filled["type"] = adapter.Type
+			if _, ok := filled["name"]; !ok {
+				filled["name"] = name
+			}
+			if _, ok := filled["request"]; !ok {
+				filled["request"] = "launch"
+			}
+			expanded := a.dapExpandBody(filled)
+			request, _ := expanded["request"].(string)
+			program, _ := expanded["program"].(string)
+			configs = append(configs, dapConfig{
+				Name: name, Type: adapter.Type, Request: request, Program: program,
+				Body: expanded, plugin: adapter.plugin,
+			})
+		}
+	}
+	return configs
+}
+
+// dapGoConfig is the configuration of a project that brings none: the package of
+// the file that is open, as the adapter of Go launches it.
+func (a *app) dapGoConfig() dapConfig {
+	program := a.root
+	if active := a.active(); active != nil && strings.HasSuffix(active.path, ".go") {
+		program = filepath.Dir(active.path)
+	}
+	body := map[string]any{
+		"name": "当前包", "type": "go", "request": "launch", "mode": "debug", "program": program,
+	}
+	if adapter, ok := a.dapAdapterOf("go"); ok {
+		for _, template := range adapter.Configurations {
+			if mode, ok := template["mode"].(string); ok && mode != "" {
+				body["mode"] = mode
+			}
+		}
+	}
+	return dapConfig{Name: "当前包", Type: "go", Request: "launch", Program: program, Body: a.dapExpandBody(body)}
+}
+
+// dapLaunchJSON is the launch.json the adapters make for a project that brings
+// none: a configuration of each adapter that serves a language of it.
+func (a *app) dapLaunchJSON() []byte {
+	configs := a.dapTemplateConfigs("")
+	if len(configs) == 0 {
+		configs = []dapConfig{a.dapGoConfig()}
+	}
+	list := make([]map[string]any, 0, len(configs))
+	for _, config := range configs {
+		body := map[string]any{}
+		for key, value := range config.Body {
+			body[key] = value
+		}
+		body["name"] = config.Name
+		body["type"] = config.Type
+		if _, ok := body["request"]; !ok {
+			body["request"] = "launch"
+		}
+		list = append(list, body)
+	}
+	file := map[string]any{"version": "0.2.0", "configurations": list}
+	data, _ := json.MarshalIndent(file, "", "  ")
+	return append(data, '\n')
 }
 
 // dapExpand replaces the variables VS Code puts in a debug configuration: the
@@ -284,4 +464,13 @@ func (a *app) dapExpandBody(body map[string]any) map[string]any {
 		}
 	}
 	return expanded
+}
+
+// dapConfigLabel is what the palette and the panel call a configuration.
+func dapConfigLabel(config dapConfig) string {
+	label := fmt.Sprintf("%s（%s）", config.Name, config.Request)
+	if config.plugin != "" {
+		label += " · " + config.plugin
+	}
+	return label
 }

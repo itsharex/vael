@@ -84,6 +84,11 @@ func (a *app) commands() []command {
 		{title: "调试：停止", hint: "Shift+F5，结束程序与适配器", run: a.debugStop},
 		{title: "调试：切换断点", hint: "F9，当前行", run: a.debugToggleHere},
 		{title: "调试：面板", hint: "调用栈、变量与输出", run: func() { a.showBottom = true; a.bottomTab = "debug" }},
+		{title: "调试：生成 launch.json…", hint: "把调试器给的默认配置写进 .vscode/launch.json", run: a.dapWriteLaunchJSON},
+		{title: "调试：安装调试工具…", hint: "按调试器说明安装 dlv 等工具", run: func() {
+			a.showBottom, a.bottomTab = true, "debug"
+			a.debugInstallOpen = true
+		}},
 		{title: "Git：切换分支…", hint: "搜索分支与 Git 操作", run: func() { a.branchMenuOpen = true; a.loadBranches() }},
 		{title: "Git：新建分支…", hint: "创建并切换到一个新分支", run: func() { a.branchPrompt = &branchPrompt{} }},
 		{title: "Git：检出标签或修订…", hint: "检出标签、提交或远程分支", run: func() { a.revisionPrompt = &revisionPrompt{} }},

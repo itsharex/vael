@@ -24,6 +24,16 @@ M1 已在编辑器里跑起来了，代码在 [`plugin.go`](../plugin.go) 与 [`
   - **JavaScript 插件**：`export function run(request)`，宿主把 `vael.notify`／`vael.replace`／`vael.storage` 装成全局函数，插件可以在计算时说话。
   - **wasm 插件**：模块导出 `vael_alloc(size)`（给宿主一块地方写请求）、`vael_run(ptr, size)`（跑命令，答案的高 32 位是位置、低 32 位是长度）与 `memory`；宿主把 JSON 写进它的内存，读回它的答案。wasm 插件没有宿主函数，能力通过答案里的动作体现。沙箱限内存 64 MiB，超时（默认 2 秒）即关闭沙箱，死循环的插件也停得下。Rust 的例子见 [`experiments/plugins/plugin`](../experiments/plugins/plugin)。
 - **主题与图标主题也是插件**：像 Zed 的扩展一样，主题只是数据，不需要运行代码。清单里写 `contributes.themes`（`id`／`name`／`family`／`dark`／`colors`，颜色用 `#rrggbb`，键是 `wash`、`card`、`text`、`muted`、`edge`、`accent`、`selected`、`warn`、`success`、`danger`）和 `contributes.iconThemes`（`id`／`name`／`marks`，mark 按扩展名给 `text` 或 `icon` 名，加 `tone`：`muted`／`accent`／`success`／`warn`／`danger`）。同一个 `family` 的深浅主题会被 `⌘/Ctrl+Shift+L` 一起切换；主题随会话保留。示例见 [`examples/plugins/midnight`](../examples/plugins/midnight)。
+- **调试器也是插件**（M5）：清单里写 `contributes.debuggers`，不需要代码，和主题一样只是数据。每一项是**一个调试器类型**（就是 `launch.json` 里的 `type`，如 `go`），编辑器用它启动调试适配器、安装它的工具、给出它的默认配置：
+  | 字段 | 说明 |
+  | --- | --- |
+  | `type` | `launch.json` 里的类型，如 `go`；与编辑器自带的同类型时**插件优先** |
+  | `label` | 调试面板里显示的名字，如 `Go (Delve)` |
+  | `languages` | 它调试的语言（第一个用于按文件找调试器） |
+  | `command` / `args` | 启动适配器的程序与参数（`args` 里的 `%d` 是编辑器挑选的端口，例如 `dlv dap --listen=127.0.0.1:%d`） |
+  | `install` | 工具怎么装：`command`（交给 shell 执行的命令，如 `go install …`）、`commands`（按 `os` 各一条，`darwin`／`linux`／`windows`），或 `download`（`url` 可含 `${os}`／`${arch}`、`sha256` 必填、`bin` 是包里可执行文件的相对路径（不写则用 `command` 的文件名）、`archive` 可写 `zip`／`tar.gz`／`tar`，不写则按内容判断）。下载的包解到配置目录的 `tools/<type>/` 下，之后适配器就从那里启动 |
+  | `configurations` | 这个调试器给的 `launch.json` 配置模板；项目还没有 `launch.json` 时直接出现在调试面板的配置菜单里，点「生成 launch.json…」即可写进 `.vscode/launch.json`（变量 `${workspaceFolder}`／`${file}`／`${fileDirname}`／`${env:NAME}` 会先替换） |
+  安装是用户点的：调试面板的「调试工具」一栏列出每个带 `install` 的调试器与它的安装命令，点「安装」才执行（命令在项目目录里跑，输出进调试面板）；下载的包按 `sha256` 校验，不符不装。Vael 不会自己装任何调试器。示例见 [`examples/plugins/godebug`](../examples/plugins/godebug)。
 - **示例**：[`examples/plugins/wordcount`](../examples/plugins/wordcount)，复制到插件目录即可用。
 - **安装与卸载**（M4 的一部分）：插件包是 zip 或 tar.gz，里面有 `plugin.json` 与插件的文件；可以从文件或网址安装（网址可带 SHA-256 校验），安装时先解到临时目录、读清单、核对接口版本与运行时，再放进插件目录；写到包外的路径一律拒绝；同名插件会被替换，插件可以在设置里卸载。
 - **插件商店**（M4 的另一部分）：设置里填一个索引地址（JSON，`{"plugins":[{"id","name","version","description","url","sha256"}]}`，也接受直接是数组），编辑器读入并缓存 6 小时（`plugin-store.json`），列出插件；装过的显示版本，索引里更新就给出「更新到 x.y.z」。包按索引里的 SHA-256 校验。**还没有**的是官方公共索引的托管、自动更新与依赖解析。

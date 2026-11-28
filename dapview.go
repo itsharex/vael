@@ -101,7 +101,19 @@ func (a *app) debugStopHere(frame int) {
 func (a *app) debugConfigsForMenu() []dapConfig {
 	configs := a.dapConfigs()
 	if len(configs) == 0 {
-		configs = []dapConfig{a.dapGoConfig()}
+		language := ""
+		if active := a.active(); active != nil {
+			language = languageOf(active.path)
+		}
+		configs = a.dapTemplateConfigs(language)
+		if len(configs) == 0 {
+			configs = a.dapTemplateConfigs("")
+		}
+	}
+	if len(configs) == 0 {
+		if _, ok := a.dapAdapterOf("go"); ok {
+			configs = []dapConfig{a.dapGoConfig()}
+		}
 	}
 	return configs
 }
@@ -267,8 +279,24 @@ func (a *app) debugIdle(c *ui.Context, p palette, configs []dapConfig) {
 			i, config := i, config
 			ui.Button(c, dapConfigLabel(config)).Height(26).OnClick(func() { a.debugStart(i) })
 		}
-		ui.Text(c, "Vael 不安装调试适配器：Go 需要 dlv（go install github.com/go-delve/delve/cmd/dlv@latest）。").
-			FontSize(10).TextColor(p.muted)
+		if len(configs) > 0 {
+			if quiet(c, "生成 launch.json…", false, p) {
+				a.dapWriteLaunchJSON()
+			}
+		}
+		if len(a.dapConfigs()) == 0 {
+			ui.Text(c, "项目还没有 .vscode/launch.json：上面是调试器给的默认配置，"+
+				"「生成 launch.json…」把它们写下来再改。").
+				FontSize(10).TextColor(p.muted)
+		}
+		ui.Divider(c)
+		if a.debugInstallOpen || a.debugInstallBusy != "" {
+			a.dapInstallView(c, p)
+		} else {
+			if quiet(c, "调试工具…", false, p) {
+				a.debugInstallOpen = true
+			}
+		}
 	})
 }
 

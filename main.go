@@ -52,6 +52,7 @@ func main() {
 			}
 			a.loadPlugins()
 			a.loadPluginStore(false)
+			a.toolsDir = filepath.Join(filepath.Dir(sessionPath), "tools")
 			a.lspPath = filepath.Join(filepath.Dir(sessionPath), "lsp.json")
 			a.loadLSPSettings()
 			a.environmentsPath = filepath.Join(filepath.Dir(sessionPath), "environments.json")
@@ -159,6 +160,8 @@ func (a *app) menus() {
 			item("单步跳出", "Shift+F11", func() { a.debugStep("stepOut") }),
 			item("切换断点", "F9", a.debugToggleHere),
 			item("调试面板", "", func() { a.showBottom = true; a.bottomTab = "debug" }),
+			item("安装调试工具…", "", func() { a.showBottom = true; a.bottomTab = "debug"; a.debugInstallOpen = true }),
+			item("生成 launch.json…", "", a.dapWriteLaunchJSON),
 		}},
 		{Label: "视图", Submenu: []*mygo.MenuItem{
 			item("项目全文搜索", "CmdOrCtrl+Shift+F", func() { a.sidebar = true; a.section = "search" }),

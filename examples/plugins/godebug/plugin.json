@@ -1,0 +1,47 @@
+{
+  "name": "godebug",
+  "version": "0.1.0",
+  "description": "Go 的调试器：Delve 的 dlv dap，带安装命令与 launch.json 默认配置。",
+  "api": 1,
+  "contributes": {
+    "debuggers": [
+      {
+        "type": "go",
+        "label": "Go (Delve)",
+        "languages": ["go"],
+        "command": "dlv",
+        "args": ["dap", "--listen=127.0.0.1:%d"],
+        "install": {
+          "label": "go install github.com/go-delve/delve/cmd/dlv@latest",
+          "command": "go install github.com/go-delve/delve/cmd/dlv@latest"
+        },
+        "configurations": [
+          {
+            "name": "当前包",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${workspaceFolder}"
+          },
+          {
+            "name": "当前文件的包",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${fileDirname}"
+          },
+          {
+            "name": "调试当前包的测试",
+            "request": "launch",
+            "mode": "test",
+            "program": "${fileDirname}"
+          },
+          {
+            "name": "附加到进程",
+            "request": "attach",
+            "mode": "local",
+            "processId": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -80,6 +80,11 @@ func (c *Client) Save(ctx context.Context, path, original, text string) (workspa
 	err := c.transport.Call(ctx, "save", params{Path: path, Original: original, Text: text}, &v)
 	return v, err
 }
+
+// WriteFile writes a file the editor generates, making the folders of it.
+func (c *Client) WriteFile(ctx context.Context, path, text string) error {
+	return c.transport.Call(ctx, "writefile", params{Path: path, Text: text}, nil)
+}
 func (c *Client) Create(ctx context.Context, root, name string, directory bool) error {
 	return c.transport.Call(ctx, "create", params{Root: root, Name: name, Directory: directory}, nil)
 }

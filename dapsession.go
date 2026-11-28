@@ -114,7 +114,7 @@ func (a *app) dapStart(config dapConfig) {
 		a.message = "已有调试会话在运行"
 		return
 	}
-	adapter, ok := dapAdapterOf(config.Type)
+	adapter, ok := a.dapAdapterOf(config.Type)
 	if !ok {
 		a.message = "不认识的调试类型：" + config.Type
 		return
@@ -134,11 +134,12 @@ func (a *app) dapStart(config dapConfig) {
 	a.showBottom = true
 	a.bottomTab = "debug"
 	session := &dapSession{app: a, backend: backend, config: config, name: config.Name, waiting: map[int]func(dapIncoming, error){}, started: time.Now()}
+	command := a.dapAdapterCommand(adapter)
 	a.debug = session
 	a.debugLog = nil
 	a.debugSay("启动 " + adapter.Name + " · 端口 " + strconv.Itoa(port))
 	go func() {
-		process, err := backend.DAP(ctx, root, adapter.Command, args)
+		process, err := backend.DAP(ctx, root, command, args)
 		if err != nil {
 			a.update(func() {
 				if generation != a.generation {
@@ -185,9 +186,15 @@ func (a *app) debugFail(session *dapSession, err error, adapter dapAdapter) {
 	}
 	text := err.Error()
 	if strings.Contains(text, "executable file not found") || strings.Contains(text, "not found") || strings.Contains(text, "no such file") {
-		a.message = "找不到 " + adapter.Name + "，请先安装：" + adapter.Install
+		how := adapter.Command
+		if adapter.Install != nil && adapter.Install.Label != "" {
+			how = adapter.Install.Label
+		}
+		a.message = "找不到 " + adapter.Name + "，请先安装：" + how
 		a.messageKind = "error"
-		a.debugSay("找不到 " + adapter.Command + "，请先安装：" + adapter.Install)
+		a.debugSay("找不到 " + adapter.Name + "，请先安装：" + how)
+		a.debugInstallOpen = true
+		a.showBottom, a.bottomTab = true, "debug"
 		return
 	}
 	a.message = "调试启动失败：" + firstLine(text, 200)

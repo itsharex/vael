@@ -541,6 +541,27 @@ func (a *app) pluginSettings(c *ui.Context, p palette) {
 				if item.err != "" {
 					ui.Text(c, item.err).FontSize(10).TextColor(p.danger)
 				}
+				if debuggers := item.manifest.Debuggers(); len(debuggers) > 0 {
+					var names []string
+					for _, debugger := range debuggers {
+						detail := debugger.Label + "（" + debugger.Type + "，" + debugger.Command
+						if len(debugger.Args) > 0 {
+							detail += " " + strings.Join(debugger.Args, " ")
+						}
+						detail += "）"
+						if debugger.Install != nil {
+							label := debugger.Install.Label
+							if label == "" && debugger.Install.Download != nil {
+								label = "从网址下载"
+							}
+							if label != "" {
+								detail += " · 安装：" + label
+							}
+						}
+						names = append(names, detail)
+					}
+					ui.Text(c, "调试器："+strings.Join(names, "；")).FontSize(9.5).TextColor(p.muted)
+				}
 				if len(item.manifest.Contributes.Commands) > 0 {
 					var names []string
 					for _, spec := range item.manifest.Contributes.Commands {

@@ -278,6 +278,9 @@ type app struct {
 	debugShare                       float32
 	debugPath                        string
 	debugLine                        int
+	toolsDir                         string
+	debugInstallOpen                 bool
+	debugInstallBusy                 string
 	settingsSection                  string
 	settingsQuery                    string
 	settingsShown                    int

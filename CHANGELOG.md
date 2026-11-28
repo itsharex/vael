@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- **插件调试器**：插件可以用 `contributes.debuggers` 贡献调试器（数据即可，不需要代码）：类型与标签、适配器命令与参数、`install`（shell 命令、按系统各一条，或带 SHA-256 的下载包，解到 `tools/<type>/`）、以及 `launch.json` 配置模板。与自带调试器同类型时插件优先；项目没有 `launch.json` 时模板直接出现在配置菜单，并可用「生成 launch.json…」写出。调试面板的「调试工具」一栏按调试器给的命令或下载地址安装工具（下载按 SHA-256 校验，适配器随后从下载处启动）。示例见 `examples/plugins/godebug`。
 - **调试（DAP）**：编辑器直接说 Debug Adapter Protocol，调试适配器由核心在项目所在的机器上启动，远端项目就在远端调试。Go 用 `dlv dap`，读 `.vscode/launch.json`（支持注释与尾逗号）里的 `launch`／`attach` 配置，没有配置时用「当前包」。行号上单击加断点（F9 切换），F5 启动／继续、F6 暂停、F10／F11／⇧F11 单步、⇧F5 停止；底部「调试」面板有调用栈（点一帧跳到源码）、作用域与变量、适配器输出，状态栏显示会话状态。不代为安装适配器：缺失时提示 `go install github.com/go-delve/delve/cmd/dlv@latest`。
 
 ## 0.6.0

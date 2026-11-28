@@ -120,6 +120,15 @@ func Save(path, original, text string) error {
 	return os.Rename(f.Name(), resolved)
 }
 
+// WriteFile writes a file with the text, making the folders of it: a file the
+// editor generates, as a launch.json is.
+func WriteFile(path, text string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
+}
+
 func Create(root, name string, directory bool) error {
 	if name == "" || filepath.IsAbs(name) || filepath.Base(name) != name || name == "." || name == ".." {
 		return fmt.Errorf("请输入不含路径分隔符的名称")

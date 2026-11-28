@@ -89,6 +89,8 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, fileError(err)
 		}
 		return FileContent{text, stamp}, nil
+	case "writefile":
+		return nil, fileError(workspace.WriteFile(p.Path, p.Text))
 	case "save":
 		if err := workspace.Save(p.Path, p.Original, p.Text); err != nil {
 			return nil, saveError(err)
