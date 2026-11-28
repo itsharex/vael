@@ -165,11 +165,12 @@ func (a *app) debugToggleHere() {
 // program that stopped, and the variables of the frame chosen.
 func (a *app) debugView(c *ui.Context, p palette) {
 	session := a.debug
+	configs := a.debugConfigsForMenu()
 	ui.Column(c).FillWidth().FillHeight().Children(func() {
-		a.debugToolbar(c, p, session)
+		a.debugToolbar(c, p, session, configs)
 		ui.Divider(c)
 		if session == nil {
-			a.debugIdle(c, p)
+			a.debugIdle(c, p, configs)
 			return
 		}
 		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
@@ -181,14 +182,13 @@ func (a *app) debugView(c *ui.Context, p palette) {
 }
 
 // debugToolbar is the row of the session's buttons, and what it does.
-func (a *app) debugToolbar(c *ui.Context, p palette, session *dapSession) {
+func (a *app) debugToolbar(c *ui.Context, p palette, session *dapSession, configs []dapConfig) {
 	ui.Row(c).FillWidth().Height(32).Padding(0, 6).Gap(2).AlignItems(ui.Center).Children(func() {
-		config := a.debugConfigsForMenu()
 		name := "调试配置"
-		if a.debugConfigIndex >= 0 && a.debugConfigIndex < len(config) {
-			name = config[a.debugConfigIndex].Name
-		} else if len(config) > 0 {
-			name = config[0].Name
+		if a.debugConfigIndex >= 0 && a.debugConfigIndex < len(configs) {
+			name = configs[a.debugConfigIndex].Name
+		} else if len(configs) > 0 {
+			name = configs[0].Name
 		}
 		choice := ui.ButtonBase(c).Height(24).Padding(0, 8).Radius(5).Gap(5).AlignItems(ui.Center).Label("调试配置")
 		if choice.Hovered() {
@@ -204,14 +204,14 @@ func (a *app) debugToolbar(c *ui.Context, p palette, session *dapSession) {
 		}
 		ui.Popover(c, choice, &a.debugMenuOpen, func() {
 			ui.Column(c).Width(280).Padding(4).Gap(1).Children(func() {
-				for i, item := range config {
+				for i, item := range configs {
 					i, item := i, item
 					a.logOption(c, p, dapConfigLabel(item), i == a.debugConfigIndex, func() {
 						a.debugConfigIndex = i
 						a.debugMenuOpen = false
 					})
 				}
-				if len(config) == 0 {
+				if len(configs) == 0 {
 					ui.Text(c, "没有调试配置").FontSize(11).TextColor(p.muted).Padding(6, 8)
 				}
 			})
@@ -258,12 +258,12 @@ func (a *app) debugToolbar(c *ui.Context, p palette, session *dapSession) {
 }
 
 // debugIdle is the panel of no session: the configurations, and what starts one.
-func (a *app) debugIdle(c *ui.Context, p palette) {
+func (a *app) debugIdle(c *ui.Context, p palette, configs []dapConfig) {
 	ui.Column(c).FillWidth().Padding(12).Gap(6).Children(func() {
 		ui.Text(c, "没有调试会话").FontSize(12).TextColor(p.text)
 		ui.Text(c, "在行号上单击可加断点，F5 启动当前配置。").
 			FontSize(10.5).TextColor(p.muted)
-		for i, config := range a.debugConfigsForMenu() {
+		for i, config := range configs {
 			i, config := i, config
 			ui.Button(c, dapConfigLabel(config)).Height(26).OnClick(func() { a.debugStart(i) })
 		}
