@@ -19,7 +19,7 @@
 
 ## 下载
 
-在 [Releases](https://github.com/tk103331/vael/releases) 下载对应系统的安装包（`<版本>` 如 `0.6.0`）：
+在 [Releases](https://github.com/tk103331/vael/releases) 下载对应系统的安装包（`<版本>` 如 `0.7.0`）：
 
 | 系统 | 安装包 |
 | --- | --- |
