@@ -240,6 +240,7 @@ func (a *app) breadcrumbOf(c *ui.Context, p palette, f *fileTab) {
 				a.section = "files"
 			}
 		}
+		linkMenu(m, a, tab)
 	})
 }
 

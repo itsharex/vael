@@ -666,6 +666,7 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 				if m.Item("复制路径").Chosen() {
 					mygo.Clipboard.WriteText(tab.path)
 				}
+				linkMenu(m, a, tab)
 				if m.Item("在文件树中显示").Chosen() {
 					a.revealInTree(tab.path)
 					a.sidebar = true
