@@ -90,28 +90,60 @@ func (a *app) closeOtherTabs(keep int) {
 	if keep < 0 || keep >= len(a.tabs) {
 		return
 	}
+	kept := a.tabs[keep]
+	a.closeTabsWhere(func(*fileTab) bool { return true }, kept, "关闭其他标签页？", "其他标签页中未保存的修改会丢失。")
+}
+
+// closeAllTabs closes every tab, asking first when any of them has changes.
+func (a *app) closeAllTabs() {
+	a.closeTabsWhere(func(*fileTab) bool { return true }, nil, "关闭全部标签页？", "未保存的修改会丢失。")
+}
+
+// closeTabsToRight closes the tabs after one, as a tab's context menu does.
+func (a *app) closeTabsToRight(index int) {
+	if index < 0 || index >= len(a.tabs) {
+		return
+	}
+	kept := a.tabs[:index+1]
+	a.closeTabsWhere(func(f *fileTab) bool {
+		for _, keep := range kept {
+			if f == keep {
+				return false
+			}
+		}
+		return true
+	}, nil, "关闭右侧标签页？", "右侧标签页中未保存的修改会丢失。")
+}
+
+// closeSavedTabs closes the tabs with no changes of their own, leaving the
+// unsaved ones where they are.
+func (a *app) closeSavedTabs() {
+	a.closeTabsWhere(func(f *fileTab) bool {
+		return f.state == nil || !f.state.Buffer.Modified()
+	}, nil, "", "")
+}
+
+// closeTabsWhere drops the tabs doomed reports as true, asking first when
+// one of them has unsaved changes. A tab in keep is never dropped, even
+// when doomed names it, which is how closing the other tabs works.
+func (a *app) closeTabsWhere(doomed func(*fileTab) bool, keep *fileTab, title, message string) {
+	var dropping []*fileTab
 	dirty := false
-	for i, f := range a.tabs {
-		if i != keep && f.state != nil && f.state.Buffer.Modified() {
+	for _, f := range a.tabs {
+		if f == keep || !doomed(f) {
+			continue
+		}
+		dropping = append(dropping, f)
+		if f.state != nil && f.state.Buffer.Modified() {
 			dirty = true
 		}
 	}
-	do := func() {
-		kept := a.tabs[keep]
-		for _, tab := range a.tabs {
-			if tab != kept && tab.commitDiff != nil && tab.commitDiff.cancel != nil {
-				tab.commitDiff.cancel()
-			}
-		}
-		a.tabs = []*fileTab{kept}
-		a.selected = 0
-		if a.split {
-			a.splitPath = kept.path
-		}
-		a.updateWatchTargets()
+	if len(dropping) == 0 {
+		return
 	}
-	if dirty {
-		a.confirm = &confirmation{"关闭其他标签页？", "其他标签页中未保存的修改会丢失。", do}
+	do := func() { a.removeTabs(dropping) }
+	if dirty && title != "" {
+		a.confirm = &confirmation{title, message, do}
 	} else {
 		do()
 	}
@@ -180,8 +212,17 @@ func tabMenu(c *ui.Context, a *app, tab *fileTab, index int, row ui.Element) {
 		if m.Item("关闭其他").Chosen() {
 			a.closeOtherTabs(index)
 		}
+		if m.Item("关闭右侧标签页").Chosen() {
+			a.closeTabsToRight(index)
+		}
+		if m.Item("关闭已保存的标签页").Chosen() {
+			a.closeSavedTabs()
+		}
 		if m.Item("关闭全部").Chosen() {
 			a.closeAllTabs()
+		}
+		if m.Item("移动到另一栏").Chosen() {
+			a.moveTabToNextPane()
 		}
 		m.Separator()
 		if m.Item("在文件树中显示").Chosen() {
@@ -192,6 +233,7 @@ func tabMenu(c *ui.Context, a *app, tab *fileTab, index int, row ui.Element) {
 		if m.Item("复制路径").Chosen() {
 			mygo.Clipboard.WriteText(tab.path)
 		}
+		linkMenu(m, a, tab)
 	})
 }
 
@@ -267,7 +309,6 @@ func (a *app) breadcrumbOf(c *ui.Context, p palette, f *fileTab) {
 				a.section = "files"
 			}
 		}
-		linkMenu(m, a, tab)
 	})
 }
 

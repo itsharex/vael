@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -110,6 +111,37 @@ func main() {
 	}
 }
 
+// backAccelerator and forwardAccelerator are the reading history keys: the
+// arrows that MyGo leaves to the app outside macOS, and Ctrl and the minus
+// on macOS, where Alt and an arrow move by words.
+func backAccelerator() string {
+	if runtime.GOOS == "darwin" {
+		return "Ctrl+-"
+	}
+	return "Alt+Left"
+}
+
+func forwardAccelerator() string {
+	if runtime.GOOS == "darwin" {
+		return "Ctrl+Shift+-"
+	}
+	return "Alt+Right"
+}
+
+// declarationAccelerator is the key that moves between functions, as See
+// and JetBrains IDEs do: Ctrl and Option with an arrow on macOS, Alt and an
+// arrow elsewhere.
+func declarationAccelerator(delta int) string {
+	key := "Down"
+	if delta < 0 {
+		key = "Up"
+	}
+	if runtime.GOOS == "darwin" {
+		return "Ctrl+Alt+" + key
+	}
+	return "Alt+" + key
+}
+
 func (a *app) menus() {
 	item := func(label, key string, fn func()) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { a.update(fn) }}
@@ -123,6 +155,8 @@ func (a *app) menus() {
 			item("快速打开文件…", "CmdOrCtrl+P", func() { a.quickQuery = ""; a.quickOpen = true }),
 			item("最近的文件…", "CmdOrCtrl+E", func() { a.recentQuery = ""; a.recentOpen = true }),
 			item("打开文件夹…", "CmdOrCtrl+O", a.chooseProject),
+			item("在新窗口打开文件夹…", "", a.chooseProjectInNewWindow),
+			item("新建窗口", "CmdOrCtrl+Shift+N", a.newWindow),
 			item("新建项目…", "", a.openProjectPrompt),
 			item("克隆仓库…", "", a.openClonePrompt),
 			item("新建文件…", "CmdOrCtrl+N", func() { a.prompt = &namePrompt{} }),
@@ -133,6 +167,8 @@ func (a *app) menus() {
 			item("上一个标签页", "CmdOrCtrl+Shift+[", a.prevTab),
 			item("关闭标签页", "CmdOrCtrl+W", func() { a.closeTab(a.activeIndex()) }),
 			item("关闭其他标签页", "", func() { a.closeOtherTabs(a.activeIndex()) }),
+			item("关闭右侧标签页", "", func() { a.closeTabsToRight(a.activeIndex()) }),
+			item("关闭已保存的标签页", "", a.closeSavedTabs),
 			item("关闭全部标签页", "", a.closeAllTabs),
 		}},
 		{Role: mygo.RoleEditMenu},
@@ -145,6 +181,7 @@ func (a *app) menus() {
 			}),
 			item("代码操作（快速修复）…", "CmdOrCtrl+.", a.quickFixes),
 			item("查找引用…", "Shift+F12", a.findReferences),
+			item("复制所选行的链接", "", a.copyLink),
 			item("格式化文件", "CmdOrCtrl+Shift+I", a.lspFormat),
 			item("语言服务器设置…", "", func() {
 				a.settingsOpen = true
@@ -180,6 +217,28 @@ func (a *app) menus() {
 			}),
 			item("转到文件中的符号…", "CmdOrCtrl+R", func() { a.quickQuery = "@"; a.quickOpen = true }),
 			item("转到工作区符号…", "CmdOrCtrl+Shift+R", a.workspaceSymbolsCommand),
+			item("后退", backAccelerator(), a.goBack),
+			item("前进", forwardAccelerator(), a.goForward),
+			item("预览 Markdown", "CmdOrCtrl+Shift+V", a.toggleMarkdownAnywhere),
+			item("显示字节", "", a.toggleBytesView),
+			item("下一个相关文件", "", func() { a.nextCounterpart(1) }),
+			item("上一个相关文件", "", func() { a.nextCounterpart(-1) }),
+			item("移动到另一栏", "", a.moveTabToNextPane),
+			{Label: "按位置切换标签页", Submenu: []*mygo.MenuItem{
+				item("第 1 个标签页", "CmdOrCtrl+1", func() { a.focusTabNumber(1) }),
+				item("第 2 个标签页", "CmdOrCtrl+2", func() { a.focusTabNumber(2) }),
+				item("第 3 个标签页", "CmdOrCtrl+3", func() { a.focusTabNumber(3) }),
+				item("第 4 个标签页", "CmdOrCtrl+4", func() { a.focusTabNumber(4) }),
+				item("第 5 个标签页", "CmdOrCtrl+5", func() { a.focusTabNumber(5) }),
+				item("第 6 个标签页", "CmdOrCtrl+6", func() { a.focusTabNumber(6) }),
+				item("第 7 个标签页", "CmdOrCtrl+7", func() { a.focusTabNumber(7) }),
+				item("第 8 个标签页", "CmdOrCtrl+8", func() { a.focusTabNumber(8) }),
+				item("最后一个标签页", "CmdOrCtrl+9", func() { a.focusTabNumber(9) }),
+			}},
+			item("下一个函数／方法", declarationAccelerator(1), func() { a.nextDeclaration(1) }),
+			item("上一个函数／方法", declarationAccelerator(-1), func() { a.nextDeclaration(-1) }),
+			item("下一个问题", "F8", func() { a.nextProblem(1) }),
+			item("上一个问题", "Shift+F8", func() { a.nextProblem(-1) }),
 			item("拆分编辑器", "CmdOrCtrl+\\", a.splitEditor),
 			item("转到行…", "CmdOrCtrl+G", func() {
 				if f := a.active(); f != nil && f.state != nil {
@@ -207,9 +266,20 @@ func (a *app) menus() {
 			}),
 			item("新建分支…", "", func() { a.branchPrompt = &branchPrompt{} }),
 			item("检出标签或修订…", "", func() { a.revisionPrompt = &revisionPrompt{} }),
+			item("与分支比较…", "", a.showCompare),
 			item("查看日志", "CmdOrCtrl+Shift+G", a.showLog),
 			item("更新项目（拉取）", "", func() { a.gitRemote("pull", "--ff-only") }),
 			item("推送", "", func() { a.gitRemote("push") }),
+		}},
+		{Label: "任务", Submenu: []*mygo.MenuItem{
+			item("运行命令…", "", func() { a.sidebar = true; a.section = "tasks" }),
+			item("Go：构建项目", "", func() { a.runNamedTask("go build ./...") }),
+			item("Go：测试项目", "", func() { a.runNamedTask("go test ./...") }),
+			item("停止任务", "", func() {
+				if a.taskCancel != nil {
+					a.taskCancel()
+				}
+			}),
 		}},
 		{Label: "终端", Submenu: []*mygo.MenuItem{item("新建终端", "Ctrl+Shift+`", a.newTerminal)}},
 	})
