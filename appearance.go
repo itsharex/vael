@@ -117,24 +117,51 @@ func (a *app) closeOtherTabs(keep int) {
 	}
 }
 
-// closeAllTabs closes every tab, asking first when any of them has changes.
-func (a *app) closeAllTabs() {
-	dirty := a.dirty()
-	do := func() {
-		for _, tab := range a.tabs {
-			if tab.commitDiff != nil && tab.commitDiff.cancel != nil {
-				tab.commitDiff.cancel()
+// removeTabs takes the tabs out of the editor, ending what they keep
+// running, and picks the tab that has the keyboard after them.
+func (a *app) removeTabs(dropping []*fileTab) {
+	if len(dropping) == 0 {
+		return
+	}
+	doomed := make(map[*fileTab]bool, len(dropping))
+	for _, f := range dropping {
+		doomed[f] = true
+		a.stopVideo(f)
+		if f.commitDiff != nil && f.commitDiff.cancel != nil {
+			f.commitDiff.cancel()
+		}
+		delete(a.stamps, f.path)
+		a.lspDidClose(f)
+	}
+	active := a.active()
+	kept := make([]*fileTab, 0, len(a.tabs)-len(dropping))
+	for _, f := range a.tabs {
+		if !doomed[f] {
+			kept = append(kept, f)
+		}
+	}
+	a.tabs = kept
+	switch {
+	case len(kept) == 0:
+		a.selected = -1
+	case active != nil && !doomed[active]:
+		for i, f := range kept {
+			if f == active {
+				a.selected = i
+				break
 			}
 		}
-		a.tabs = nil
-		a.selected = -1
-		a.updateWatchTargets()
+	case a.selected >= len(kept):
+		a.selected = len(kept) - 1
+	case a.selected < 0:
+		a.selected = 0
 	}
-	if dirty {
-		a.confirm = &confirmation{"关闭全部标签页？", "未保存的修改会丢失。", do}
-	} else {
-		do()
+	if a.split && (a.splitPath == "" || a.splitIndex() < 0) {
+		// The right pane's file is gone: it shows nothing rather than a
+		// file the user did not choose.
+		a.splitPath = ""
 	}
+	a.updateWatchTargets()
 }
 
 // tabMenu is the context menu of an editor tab: it closes the tab, the
