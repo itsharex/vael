@@ -395,7 +395,18 @@ func (a *app) editorTab(c *ui.Context, p palette, pane, i int, tab *fileTab) {
 		if tab.diff != nil || tab.commitDiff != nil {
 			ui.Icon(c, diffIcon).Size(12, 12).TextColor(fg)
 		} else {
-			ui.Icon(c, fileIcon).Size(12, 12).TextColor(fg)
+			switch tab.view {
+			case viewMarkdown:
+				ui.Icon(c, docIcon).Size(12, 12).TextColor(fg)
+			case viewImage:
+				ui.Icon(c, imageIcon).Size(12, 12).TextColor(fg)
+			case viewVideo:
+				ui.Icon(c, playIcon).Size(12, 12).TextColor(fg)
+			case viewBytes:
+				ui.Icon(c, dataIcon).Size(12, 12).TextColor(fg)
+			default:
+				ui.Icon(c, fileIcon).Size(12, 12).TextColor(fg)
+			}
 		}
 		title := ui.Text(c, name).FontSize(12).TextColor(p.text).MaxWidth(180).SingleLine().Ellipsis("…")
 		if tab.preview {
@@ -417,6 +428,16 @@ func (a *app) editorTab(c *ui.Context, p palette, pane, i int, tab *fileTab) {
 	})
 	// The tooltip says where the file is, or what the conversation is.
 	tip := tab.path
+	switch tab.view {
+	case viewMarkdown:
+		tip += " · Markdown 预览"
+	case viewImage:
+		tip += " · 图片预览"
+	case viewVideo:
+		tip += " · 视频"
+	case viewBytes:
+		tip += " · 字节视图"
+	}
 	if tab.preview {
 		tip += " · 预览：双击标签页固定"
 	}
@@ -865,6 +886,7 @@ func (a *app) tree(c *ui.Context, p palette, dir string, depth int, width float3
 }
 func (a *app) editorView(c *ui.Context, p palette) {
 	a.updateFocusPane()
+	a.syncVideoPlayback()
 	if !a.split || a.zen {
 		a.editorPane(c, p, 0)
 		return
@@ -895,7 +917,11 @@ func (a *app) editorPane(c *ui.Context, p palette, pane int) {
 			ui.Row(c).FillWidth().Padding(7, 10).Gap(8).Background(p.warnSoft).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, note).FontSize(11.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
 				if quiet(c, "重新加载", false, p) {
-					a.reloadFile(f)
+					if f.view == viewImage || f.view == viewBytes {
+						a.reloadPreview(f)
+					} else {
+						a.reloadFile(f)
+					}
 				}
 				if quiet(c, "保留我的修改", false, p) {
 					delete(a.stale, f.path)
@@ -912,6 +938,21 @@ func (a *app) editorPane(c *ui.Context, p palette, pane int) {
 			editor.DiffView(c, f.diff).FillWidth().Grow(1)
 			return
 		}
+		switch f.view {
+		case viewMarkdown:
+			a.markdownPreviewView(c, p, f)
+			return
+		case viewImage:
+			a.imagePreviewView(c, p, f)
+			return
+		case viewBytes:
+			a.bytesView(c, p, f)
+			return
+		case viewVideo:
+			a.videoPreviewView(c, p, f, pane)
+			return
+		}
+		a.conflictToolbar(c, p, f, pane)
 		a.autoSaveOnChange(f)
 		a.styleEditor(f.state)
 		a.lspEditor(f)

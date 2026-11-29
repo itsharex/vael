@@ -26,6 +26,21 @@ type fileTab struct {
 	diff           *editor.DiffState
 	commitDiff     *commitDiff
 	saving         bool
+	// view says how the tab shows its file: the editable text, a
+	// Markdown preview of it, a picture, or the file's bytes. A picture
+	// and a byte view have no editor state.
+	view  tabView
+	image ui.ImageSource
+	bytes []byte
+	video *ui.VideoPlayer
+	// hex is the dump of bytes, made once when the byte view first
+	// shows.
+	hex     string
+	hexDone bool
+	// The conflicts read from the buffer, kept for its version.
+	conflictKnown   bool
+	conflictVersion uint64
+	conflictBlocks  []conflictBlock
 	// preview says the tab is the one a single click opened: the next
 	// preview takes its place until the file is edited or opened for
 	// good.
@@ -577,12 +592,13 @@ func (a *app) openFileAt(path string, start, end int) {
 func (a *app) openFileMode(path string, start, end int, preview bool) {
 	for i, f := range a.tabs {
 		if f.path == path && f.diff == nil {
+			a.rememberNavigation(path, start)
 			if !preview {
 				f.preview = false
 			}
 			a.focusTab(i)
 			a.noteRecent(path)
-			if start >= 0 {
+			if start >= 0 && f.state != nil {
 				f.state.Select(start, end)
 			}
 			a.takeCaret(path, f)
@@ -591,6 +607,18 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 		}
 	}
 	if !a.requireProject() {
+		return
+	}
+	a.rememberNavigation(path, start)
+	switch previewKindOf(path) {
+	case viewImage:
+		a.openPreviewBinary(path, preview, true)
+		return
+	case viewVideo:
+		a.openPreviewVideo(path, preview)
+		return
+	case viewBytes:
+		a.openPreviewBinary(path, preview, false)
 		return
 	}
 	generation := a.generation
@@ -607,8 +635,13 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 				// is stale, and would take its place.
 				return
 			}
-			a.report(err)
 			if err != nil {
+				if isBinaryReadError(err) {
+					// Not text, or too large to edit: the bytes still show.
+					a.openPreviewBinary(path, preview, false)
+					return
+				}
+				a.report(err)
 				return
 			}
 			for i, f := range a.tabs {
@@ -617,7 +650,7 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 					a.noteRecent(path)
 					a.stamps[path] = stamp
 					a.updateWatchTargets()
-					if start >= 0 {
+					if start >= 0 && f.state != nil {
 						f.state.Select(start, end)
 					}
 					return
@@ -647,29 +680,7 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 					a.addSelectionToAgent(tab)
 				}
 			}
-			// A preview takes the place of the preview before it, when
-			// that one is still a preview of an unedited file.
-			if preview {
-				if i := a.previewIndex(); i >= 0 {
-					old := a.tabs[i]
-					a.lspDidClose(old)
-					delete(a.stamps, old.path)
-					if a.lastActiveTab == old {
-						a.lastActiveTab = tab
-					}
-					a.tabs[i] = tab
-					if a.split && a.splitPath == old.path {
-						a.splitPath = path
-					}
-					a.focusTab(i)
-				} else {
-					a.tabs = append(a.tabs, tab)
-					a.focusTab(len(a.tabs) - 1)
-				}
-			} else {
-				a.tabs = append(a.tabs, tab)
-				a.focusTab(len(a.tabs) - 1)
-			}
+			a.placeTab(tab, preview)
 			a.noteRecent(path)
 			a.stamps[path] = stamp
 			a.watchVersion++
@@ -686,6 +697,30 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 	}()
 }
 
+// placeTab puts a new tab in the editor, or in the place of the preview it
+// replaces, and gives it the keyboard.
+func (a *app) placeTab(tab *fileTab, preview bool) {
+	if preview {
+		if i := a.previewIndex(); i >= 0 {
+			old := a.tabs[i]
+			a.stopVideo(old)
+			a.lspDidClose(old)
+			delete(a.stamps, old.path)
+			if a.lastActiveTab == old {
+				a.lastActiveTab = tab
+			}
+			a.tabs[i] = tab
+			if a.split && a.splitPath == old.path {
+				a.splitPath = tab.path
+			}
+			a.focusTab(i)
+			return
+		}
+	}
+	a.tabs = append(a.tabs, tab)
+	a.focusTab(len(a.tabs) - 1)
+}
+
 // previewIndex is the tab another preview replaces, in the pane that has
 // the keyboard: the one that is a preview still, and holds no change of
 // the user's. A preview that was edited is pinned where it is, so that
@@ -693,7 +728,7 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 func (a *app) previewIndex() int {
 	right := a.split && a.focusPane == 1
 	for i, f := range a.tabs {
-		if !f.preview || f.state == nil || f.diff != nil || f.commitDiff != nil {
+		if !f.preview || f.diff != nil || f.commitDiff != nil {
 			continue
 		}
 		if a.split && right && f.path != a.splitPath {
@@ -704,7 +739,7 @@ func (a *app) previewIndex() int {
 			// the preview the left pane replaces.
 			continue
 		}
-		if f.state.Buffer.Modified() {
+		if f.state != nil && f.state.Buffer.Modified() {
 			f.preview = false
 			continue
 		}
@@ -736,6 +771,7 @@ func (a *app) closeTab(index int) {
 	close := func() {
 		for i, tab := range a.tabs {
 			if tab == f {
+				a.stopVideo(f)
 				if f.commitDiff != nil && f.commitDiff.cancel != nil {
 					f.commitDiff.cancel()
 				}

@@ -74,6 +74,14 @@ func (c *Client) ReadFile(ctx context.Context, path string) (string, workspace.S
 	return v.Text, v.Stamp, err
 }
 
+// ReadBytes reads a file as it is on disk, with its stamp, for a preview
+// of an image or of a file that is not text.
+func (c *Client) ReadBytes(ctx context.Context, path string) ([]byte, workspace.Stamp, error) {
+	var v FileBytes
+	err := c.transport.Call(ctx, "readbytes", params{Path: path}, &v)
+	return v.Data, v.Stamp, err
+}
+
 // Save writes a file and reports its new stamp on disk.
 func (c *Client) Save(ctx context.Context, path, original, text string) (workspace.Stamp, error) {
 	var v workspace.Stamp

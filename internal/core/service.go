@@ -28,6 +28,13 @@ type FileContent struct {
 	Stamp workspace.Stamp
 }
 
+// FileBytes is a file's bytes and what its stamp on disk is, for a preview
+// that shows a picture or hexadecimal output.
+type FileBytes struct {
+	Data  []byte
+	Stamp workspace.Stamp
+}
+
 type params struct {
 	Path      string                     `json:"path,omitempty"`
 	URL       string                     `json:"url,omitempty"`
@@ -71,7 +78,7 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 	case "info":
 		home, err := os.UserHomeDir()
 		return Info{ProtocolVersion, home, []string{
-			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP,
+			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP, FeatureReadBytes, FeatureSearchOptions,
 		}}, err
 	case "stat":
 		info, err := os.Stat(p.Path)
@@ -89,6 +96,16 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, fileError(err)
 		}
 		return FileContent{text, stamp}, nil
+	case "readbytes":
+		data, err := workspace.ReadBytes(p.Path)
+		if err != nil {
+			return nil, fileError(err)
+		}
+		stamp, err := workspace.StampOf(p.Path)
+		if err != nil {
+			return nil, fileError(err)
+		}
+		return FileBytes{data, stamp}, nil
 	case "writefile":
 		return nil, fileError(workspace.WriteFile(p.Path, p.Text))
 	case "save":

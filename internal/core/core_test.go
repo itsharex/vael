@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -88,6 +89,18 @@ func exerciseClient(t *testing.T, c *Client) {
 	}
 	if _, err := c.Read(ctx, filepath.Join(root, "missing")); err == nil {
 		t.Fatal("missing file error lost")
+	}
+	// A preview reads a file that is not text as bytes, over the same
+	// transport.
+	blob := filepath.Join(root, "blob.bin")
+	if err := os.WriteFile(blob, []byte{0x00, 0x01, 0xfe, 0xff}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, _, err := c.ReadBytes(ctx, blob); err != nil || !bytes.Equal(data, []byte{0x00, 0x01, 0xfe, 0xff}) {
+		t.Fatalf("%v %v", data, err)
+	}
+	if err := os.Remove(blob); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := c.Git(ctx, root, "init"); err != nil {
 		t.Fatal(err)
