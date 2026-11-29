@@ -59,7 +59,8 @@ func (a *app) beginSearch() {
 	}
 	ctx, cancel := context.WithCancel(a.projectCtx)
 	a.searchCancel = cancel
-	generation, root, query, matchCase := a.generation, a.root, a.searchQuery, a.searchCase
+	generation, root, query, pathFilter := a.generation, a.root, a.searchQuery, a.searchPath
+	searchOptions := workspace.SearchOptions{MatchCase: a.searchCase, WholeWord: a.searchWholeWord, Regex: a.searchRegex}
 	a.searching = true
 	backend := a.backend
 	go func() {
@@ -67,7 +68,7 @@ func (a *app) beginSearch() {
 		index, err := backend.Index(ctx, root)
 		var results workspace.SearchResults
 		if err == nil {
-			results, err = backend.Search(ctx, root, index.Files, query, matchCase)
+			results, err = backend.SearchOptions(ctx, root, searchFiles(index.Files, pathFilter), query, searchOptions)
 			results.Limited = results.Limited || index.Limited
 		}
 		a.update(func() {
@@ -99,13 +100,14 @@ func (a *app) replaceAll() {
 	}
 	ctx, cancel := context.WithCancel(a.projectCtx)
 	a.searchCancel = cancel
-	generation, root, replacement, matchCase := a.generation, a.root, a.replaceWith, a.searchCase
+	generation, root, replacement, pathFilter := a.generation, a.root, a.replaceWith, a.searchPath
+	replaceOptions := workspace.ReplaceOptions{MatchCase: a.searchCase, WholeWord: a.searchWholeWord, Regex: a.searchRegex}
 	backend := a.backend
 	go func() {
 		index, err := backend.Index(ctx, root)
 		var result workspace.ReplaceResult
 		if err == nil {
-			result, err = backend.ReplaceAll(ctx, root, index.Files, query, replacement, matchCase)
+			result, err = backend.ReplaceAllOptions(ctx, root, searchFiles(index.Files, pathFilter), query, replacement, replaceOptions)
 		}
 		a.update(func() {
 			if generation != a.generation {
@@ -121,21 +123,153 @@ func (a *app) replaceAll() {
 	}()
 }
 
+// currentSearch is the search as the panel has it now, for saving.
+func (a *app) currentSearch() workspace.SavedSearch {
+	return workspace.SavedSearch{
+		Query:     strings.TrimSpace(a.searchQuery),
+		Path:      strings.TrimSpace(a.searchPath),
+		MatchCase: a.searchCase,
+		WholeWord: a.searchWholeWord,
+		Regex:     a.searchRegex,
+	}
+}
+
+// sameSearch reports whether two saved searches ask the same thing.
+func sameSearch(a, b workspace.SavedSearch) bool {
+	return a.Query == b.Query && a.Path == b.Path && a.MatchCase == b.MatchCase &&
+		a.WholeWord == b.WholeWord && a.Regex == b.Regex
+}
+
+// saveCurrentSearch keeps the search of the panel, the newest first, with
+// its path filter and case setting.
+func (a *app) saveCurrentSearch() {
+	search := a.currentSearch()
+	if search.Query == "" {
+		a.message, a.messageKind = "请先输入要保存的搜索。", "info"
+		return
+	}
+	kept := make([]workspace.SavedSearch, 0, len(a.savedSearches)+1)
+	for _, saved := range a.savedSearches {
+		if !sameSearch(saved, search) {
+			kept = append(kept, saved)
+		}
+	}
+	a.savedSearches = append([]workspace.SavedSearch{search}, kept...)
+	if len(a.savedSearches) > 10 {
+		a.savedSearches = a.savedSearches[:10]
+	}
+	a.message, a.messageKind = "已保存搜索“"+search.Query+"”。", "success"
+}
+
+// removeCurrentSearch forgets the search of the panel when it is kept.
+func (a *app) removeCurrentSearch() {
+	search := a.currentSearch()
+	kept := make([]workspace.SavedSearch, 0, len(a.savedSearches))
+	for _, saved := range a.savedSearches {
+		if !sameSearch(saved, search) {
+			kept = append(kept, saved)
+		}
+	}
+	if len(kept) == len(a.savedSearches) {
+		a.message, a.messageKind = "这个搜索还没有保存。", "info"
+		return
+	}
+	a.savedSearches = kept
+	a.message, a.messageKind = "已删除保存的搜索“"+search.Query+"”。", "success"
+}
+
+// isCurrentSearchSaved reports whether the panel's search is in the list.
+func (a *app) isCurrentSearchSaved() bool {
+	search := a.currentSearch()
+	for _, saved := range a.savedSearches {
+		if sameSearch(saved, search) {
+			return true
+		}
+	}
+	return false
+}
+
+// applySavedSearch puts a saved search in the panel and runs it.
+func (a *app) applySavedSearch(search workspace.SavedSearch) {
+	a.searchQuery, a.searchPath, a.searchCase = search.Query, search.Path, search.MatchCase
+	a.searchWholeWord, a.searchRegex = search.WholeWord, search.Regex
+	a.sidebar, a.section = true, "search"
+	a.beginSearch()
+}
+
+// savedSearchMenu is the start button beside a search: save what is in the
+// panel, run a saved query, or forget the current one.
+func (a *app) savedSearchMenu(c *ui.Context, p palette) {
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(4).Gap(4).Label("保存的搜索")
+	b.Children(func() {
+		ui.Icon(c, starIcon).Size(10, 10).TextColor(p.muted)
+		ui.Text(c, "保存的搜索").FontSize(10.5).TextColor(p.muted)
+	})
+	if b.Hovered() {
+		b.Background(p.edge)
+	}
+	b.Menu(func(m *ui.Menu) {
+		if m.Item("保存当前查询").Chosen() {
+			a.saveCurrentSearch()
+		}
+		if len(a.savedSearches) > 0 {
+			m.Separator()
+		}
+		for _, saved := range a.savedSearches {
+			saved := saved
+			label := saved.Query
+			if saved.Path != "" {
+				label += " · " + saved.Path
+			}
+			if saved.MatchCase {
+				label += " · Aa"
+			}
+			if saved.WholeWord {
+				label += " · W"
+			}
+			if saved.Regex {
+				label += " · .*"
+			}
+			if m.Item(label).Chosen() {
+				a.applySavedSearch(saved)
+			}
+		}
+		if a.isCurrentSearchSaved() {
+			m.Separator()
+			if m.Item("删除当前查询").Chosen() {
+				a.removeCurrentSearch()
+			}
+		}
+	})
+}
+
 func (a *app) searchView(c *ui.Context, p palette) {
 	ui.Text(c, "项目搜索").FontSize(13).FontWeight(650).TextColor(p.text)
 	input := ui.TextInput(c, &a.searchQuery).FillWidth().Placeholder("搜索文本，按 Enter 开始").Label("项目搜索文本")
-	submitted := input.Submitted()
+	filter := ui.TextInput(c, &a.searchPath).FillWidth().Placeholder("路径过滤，如 internal/, *.go, !test").Label("搜索路径过滤")
+	submitted := input.Submitted() || filter.Submitted()
 	ui.TextInput(c, &a.replaceWith).FillWidth().Placeholder("替换为…").Label("项目替换文本")
 	ui.Row(c).FillWidth().Gap(4).Children(func() {
+		a.savedSearchMenu(c, p)
 		if strings.TrimSpace(a.searchQuery) != "" {
 			if quiet(c, "全部替换", false, p) {
-				a.confirm = &confirmation{"全部替换？", "把项目文件中的 “" + strings.TrimSpace(a.searchQuery) + "” 全部替换为 “" + a.replaceWith + "”。", func() { a.replaceAll() }}
+				message := "把项目文件中的 “" + strings.TrimSpace(a.searchQuery) + "” 全部替换为 “" + a.replaceWith + "”。"
+				if strings.TrimSpace(a.searchPath) != "" {
+					message += "只处理路径匹配 “" + strings.TrimSpace(a.searchPath) + "” 的文件。"
+				}
+				a.confirm = &confirmation{"全部替换？", message, func() { a.replaceAll() }}
 			}
 		}
 	})
 	ui.Row(c).FillWidth().Gap(4).Children(func() {
 		if quiet(c, "Aa", a.searchCase, p) {
 			a.searchCase = !a.searchCase
+		}
+		if quiet(c, "W", a.searchWholeWord, p) {
+			a.searchWholeWord = !a.searchWholeWord
+		}
+		if quiet(c, ".*", a.searchRegex, p) {
+			a.searchRegex = !a.searchRegex
 		}
 		ui.Spacer(c)
 		if a.searching {
@@ -152,6 +286,9 @@ func (a *app) searchView(c *ui.Context, p palette) {
 		}
 	})
 	status := fmt.Sprintf("%d 处匹配", len(a.searchResults.Matches))
+	if strings.TrimSpace(a.searchPath) != "" {
+		status += " · 路径过滤：" + strings.TrimSpace(a.searchPath)
+	}
 	if a.searching {
 		status = "正在搜索…"
 	}
@@ -340,6 +477,8 @@ func (a *app) snapshot() workspace.Session {
 		NoNotify:    !a.notifyAgent,
 		CommitShare: a.commitShare, DiffUnified: a.diffLayout == editor.DiffUnified}
 	s.Recent = append([]string(nil), a.recentFiles...)
+	s.SearchPath = a.searchPath
+	s.SavedSearches = append([]workspace.SavedSearch(nil), a.savedSearches...)
 	if a.connection != nil {
 		s.ConnectionKind = a.connection.Kind
 		s.Target = a.connection.Target
@@ -380,8 +519,11 @@ func (a *app) applyLayout(s workspace.Session) {
 		a.autoSave = s.AutoSave
 	}
 	a.trimOnSave, a.finalNewline, a.formatOnSave = s.TrimOnSave, s.FinalNewline, s.FormatOnSave
+	a.pageGuide = s.PageGuide
 	a.notifyAgent = !s.NoNotify
 	a.recentFiles = append([]string(nil), s.Recent...)
+	a.searchPath = s.SearchPath
+	a.savedSearches = append([]workspace.SavedSearch(nil), s.SavedSearches...)
 	if s.SideWidth >= 160 && s.SideWidth <= 640 {
 		a.sideWidth = s.SideWidth
 	}

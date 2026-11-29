@@ -163,7 +163,10 @@ type app struct {
 	paletteShown                     string
 	commandUses                      map[string]int
 	searchQuery                      string
-	searchCase, searching            bool
+	searchPath                       string
+	savedSearches                    []workspace.SavedSearch
+	searchCase, searchWholeWord      bool
+	searchRegex, searching           bool
 	replaceWith                      string
 	searchResults                    workspace.SearchResults
 	searchCancel                     context.CancelFunc

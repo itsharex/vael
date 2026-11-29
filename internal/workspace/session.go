@@ -10,6 +10,14 @@ type OpenFile struct {
 	Path   string
 	Cursor int
 }
+
+// SavedSearch is a project search kept by name: its text, its path filter
+// and whether it matches case.
+type SavedSearch struct {
+	Query, Path          string
+	MatchCase, WholeWord bool
+	Regex                bool
+}
 type Session struct {
 	ConnectionKind, Target, Binary string
 	Port                           int
@@ -24,6 +32,10 @@ type Session struct {
 	Section                        string
 	FontSize                       float32
 	Recent                         []string
+	// SearchPath is the path filter of the last project search, and
+	// SavedSearches the queries kept from it.
+	SearchPath    string
+	SavedSearches []SavedSearch
 	// The editor's own settings: what a zero says is the default of the
 	// language, or of the editor.
 	TabSize     int

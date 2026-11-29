@@ -102,8 +102,14 @@ func (c *Client) Index(ctx context.Context, root string) (workspace.FileIndex, e
 	return v, err
 }
 func (c *Client) Search(ctx context.Context, root string, files []string, query string, matchCase bool) (workspace.SearchResults, error) {
+	return c.SearchOptions(ctx, root, files, query, workspace.SearchOptions{MatchCase: matchCase})
+}
+
+// SearchOptions is Search with whole words and regular expressions.
+func (c *Client) SearchOptions(ctx context.Context, root string, files []string, query string, opts workspace.SearchOptions) (workspace.SearchResults, error) {
 	var v workspace.SearchResults
-	err := c.transport.Call(ctx, "search", params{Root: root, Files: files, Query: query, MatchCase: matchCase}, &v)
+	err := c.transport.Call(ctx, "search", params{Root: root, Files: files, Query: query,
+		MatchCase: opts.MatchCase, WholeWord: opts.WholeWord, Regex: opts.Regex}, &v)
 	return v, err
 }
 func (c *Client) Git(ctx context.Context, root string, args ...string) (string, error) {
@@ -162,8 +168,14 @@ func (c *Client) Symbols(ctx context.Context, root string, files []string, limit
 // ReplaceAll replaces every occurrence of a query in the files of a
 // project, and says what changed.
 func (c *Client) ReplaceAll(ctx context.Context, root string, files []string, query, replacement string, matchCase bool) (workspace.ReplaceResult, error) {
+	return c.ReplaceAllOptions(ctx, root, files, query, replacement, workspace.ReplaceOptions{MatchCase: matchCase})
+}
+
+// ReplaceAllOptions is ReplaceAll with whole words and regular expressions.
+func (c *Client) ReplaceAllOptions(ctx context.Context, root string, files []string, query, replacement string, opts workspace.ReplaceOptions) (workspace.ReplaceResult, error) {
 	var v workspace.ReplaceResult
-	err := c.transport.Call(ctx, "replace", params{Root: root, Files: files, Query: query, Text: replacement, MatchCase: matchCase}, &v)
+	err := c.transport.Call(ctx, "replace", params{Root: root, Files: files, Query: query, Text: replacement,
+		MatchCase: opts.MatchCase, WholeWord: opts.WholeWord, Regex: opts.Regex}, &v)
 	return v, err
 }
 

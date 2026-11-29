@@ -47,6 +47,8 @@ type params struct {
 	Files     []string                   `json:"files,omitempty"`
 	Query     string                     `json:"query,omitempty"`
 	MatchCase bool                       `json:"match_case,omitempty"`
+	WholeWord bool                       `json:"whole_word,omitempty"`
+	Regex     bool                       `json:"regex,omitempty"`
 	Change    workspace.Change           `json:"change,omitempty"`
 	Paths     []string                   `json:"paths,omitempty"`
 	Before    map[string]workspace.Stamp `json:"before,omitempty"`
@@ -122,7 +124,7 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 	case "index":
 		return workspace.Index(ctx, p.Root)
 	case "search":
-		return workspace.Search(ctx, p.Root, p.Files, p.Query, p.MatchCase)
+		return workspace.SearchOptionsFor(ctx, p.Root, p.Files, p.Query, workspace.SearchOptions{MatchCase: p.MatchCase, WholeWord: p.WholeWord, Regex: p.Regex})
 	case "git":
 		return workspace.GitContext(ctx, p.Root, p.Args...)
 	case "clone":
@@ -138,7 +140,7 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 	case "run":
 		return workspace.Run(ctx, p.Root, p.Text, time.Duration(p.Interval)*time.Millisecond)
 	case "replace":
-		return workspace.ReplaceAll(ctx, p.Root, p.Files, p.Query, p.Text, p.MatchCase)
+		return workspace.ReplaceAllOptions(ctx, p.Root, p.Files, p.Query, p.Text, workspace.ReplaceOptions{MatchCase: p.MatchCase, WholeWord: p.WholeWord, Regex: p.Regex})
 	case "rename":
 		return nil, workspace.Rename(p.Root, p.Path, p.Text)
 	case "remove":

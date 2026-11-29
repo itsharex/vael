@@ -76,6 +76,10 @@ func exerciseClient(t *testing.T, c *Client) {
 	if err != nil || len(matches.Matches) != 1 {
 		t.Fatalf("%+v %v", matches, err)
 	}
+	regex, err := c.SearchOptions(ctx, root, index.Files, "你.", workspace.SearchOptions{Regex: true})
+	if err != nil || len(regex.Matches) != 1 {
+		t.Fatalf("%+v %v", regex, err)
+	}
 	symbols, err := c.Symbols(ctx, root, index.Files, 100)
 	if err != nil || len(symbols) != 1 || symbols[0].Name != "Hello" {
 		t.Fatalf("%+v %v", symbols, err)
@@ -86,6 +90,10 @@ func exerciseClient(t *testing.T, c *Client) {
 	}
 	if text, err := c.Read(ctx, path); err != nil || !strings.Contains(text, "Howdy") {
 		t.Fatalf("%q %v", text, err)
+	}
+	replaced, err = c.ReplaceAllOptions(ctx, root, index.Files, "Howdy", "Hello", workspace.ReplaceOptions{WholeWord: true})
+	if err != nil || replaced.Occurrences != 1 {
+		t.Fatalf("%+v %v", replaced, err)
 	}
 	if _, err := c.Read(ctx, filepath.Join(root, "missing")); err == nil {
 		t.Fatal("missing file error lost")
