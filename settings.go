@@ -59,6 +59,7 @@ func (a *app) resetSettingsSection(id string) {
 // aboutSettings is what Vael is, and what it does with the user's work.
 func (a *app) aboutSettings(c *ui.Context, p palette) {
 	a.settingsRow(c, p, "Vael", "版本 "+core.Version+" · "+runtime.Version(), func() {})
+	a.shellCommandSettings(c, p)
 	a.settingsRow(c, p, "隐私", "在本机运行：没有账号，没有遥测，也不上传你的使用数据。", func() {})
 	a.settingsRow(c, p, "Agent 与插件", "通过 ACP 与本地插件工作；代码与对话只在你选择的工具之间流动。", func() {})
 }
