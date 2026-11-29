@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // task is a command that was run in the project, and what it left behind.
@@ -195,10 +197,104 @@ func (a *app) taskView(c *ui.Context, p palette) {
 		ui.Text(c, status).FontSize(11).TextColor(color)
 	}
 	if a.task.output != "" {
+		lines, truncated := taskOutputLines(a.task.output)
 		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-			ui.Text(c, a.task.output).Font("monospace").FontSize(11.5).TextColor(p.text).LineHeight(1.4)
+			ui.Column(c).FillWidth().Children(func() {
+				for _, line := range lines {
+					line := line
+					shown := line
+					if shown == "" {
+						shown = " "
+					}
+					if path, number, column, ok := taskLocation(line); ok {
+						b := ui.ButtonBase(c).FillWidth().Padding(0, 2).Radius(3).Label(line)
+						if b.Hovered() {
+							b.Background(p.edge)
+						}
+						b.Tooltip("打开 " + path + ":" + itoa(number) + locationColumn(column))
+						b.Children(func() {
+							ui.Text(c, shown).Font("monospace").FontSize(11.5).TextColor(p.accent).LineHeight(1.4)
+						})
+						if b.Clicked() {
+							a.openTaskLocation(path, number, column)
+						}
+						continue
+					}
+					ui.Text(c, shown).Font("monospace").FontSize(11.5).TextColor(p.text).LineHeight(1.4).Padding(0, 2)
+				}
+				if truncated {
+					ui.Text(c, "只显示最后 2000 行。").FontSize(10.5).TextColor(p.muted).Padding(4, 2)
+				}
+			})
 		})
 	} else if !a.task.running {
 		ui.Text(c, "还没有运行过任务。").FontSize(12).TextColor(p.muted)
 	}
+}
+
+// taskOutputLines splits a task's output for the panel, keeping the last
+// lines of a long one so that a noisy command cannot build thousands of
+// rows.
+func taskOutputLines(output string) ([]string, bool) {
+	output = strings.TrimSuffix(output, "\n")
+	if output == "" {
+		return nil, false
+	}
+	lines := strings.Split(output, "\n")
+	const limit = 2000
+	if len(lines) > limit {
+		return lines[len(lines)-limit:], true
+	}
+	return lines, false
+}
+
+// taskExtensions are the files a line of task output can point at.
+var taskExtensions = map[string]bool{
+	".go": true, ".py": true, ".rs": true, ".c": true, ".h": true, ".cc": true,
+	".cpp": true, ".hpp": true, ".js": true, ".jsx": true, ".ts": true, ".tsx": true,
+	".java": true, ".kt": true, ".cs": true, ".swift": true, ".lua": true, ".rb": true,
+	".php": true, ".sh": true, ".sql": true, ".md": true, ".json": true, ".yaml": true,
+	".yml": true, ".toml": true, ".html": true, ".css": true,
+}
+
+// taskLocation reads a place from a line of task output, as the Go
+// compiler and test runner print it: path:line or path:line:column.
+func taskLocation(line string) (path string, number, column int, ok bool) {
+	for _, field := range strings.Fields(line) {
+		token := strings.Trim(field, "\"'()[]{}<>,;:")
+		if token == "" || strings.Contains(token, "://") {
+			continue
+		}
+		name, at, col := quickTargetPos(token)
+		if at <= 0 || name == "" || strings.Contains(name, "://") {
+			continue
+		}
+		if !taskExtensions[strings.ToLower(filepath.Ext(name))] {
+			continue
+		}
+		return name, at, col, true
+	}
+	return "", 0, 0, false
+}
+
+// locationColumn writes the column of a task location for a tooltip.
+func locationColumn(column int) string {
+	if column <= 0 {
+		return ""
+	}
+	return ":" + itoa(column)
+}
+
+// openTaskLocation opens the file a line of task output names, at its line
+// and column.
+func (a *app) openTaskLocation(path string, number, column int) {
+	if !a.requireProject() || number <= 0 {
+		return
+	}
+	full := path
+	if !filepath.IsAbs(full) && !(a.connection != nil && strings.HasPrefix(full, "/")) {
+		full = a.joinPath(a.root, strings.TrimPrefix(strings.TrimPrefix(full, ".\\"), "./"))
+	}
+	a.pendingCaret[full] = editor.Pos{Line: number - 1, Col: max(0, column-1)}
+	a.openFile(full)
 }
