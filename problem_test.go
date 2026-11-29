@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestTheProblemsListShowsWhatTheServersFound(t *testing.T) {
@@ -59,5 +60,44 @@ func TestTheProblemsListSaysWhenThereAreNone(t *testing.T) {
 	}
 	if a.problemBadge() != "" {
 		t.Fatalf("the badge of no problems is %q", a.problemBadge())
+	}
+}
+
+// TestNextProblemWalksTheProblemsOfTheFile covers F8: the caret goes to
+// each problem in order, wraps at the end, and Shift+F8 walks back.
+func TestNextProblemWalksTheProblemsOfTheFile(t *testing.T) {
+	a := newApp()
+	defer a.shutdown()
+	text := "package main\n\nvar one = missing\nvar two = missing\n"
+	b := editor.NewBuffer(text)
+	tab := &fileTab{path: "/p/main.go", state: &editor.State{Buffer: b}}
+	tab.state.SetDiagnostics(b.Version(), []editor.Diagnostic{
+		{Start: 20, End: 27, Message: "one"},
+		{Start: 36, End: 43, Message: "two"},
+		{Start: 47, End: 54, Message: "two again"},
+	})
+	a.tabs = []*fileTab{tab}
+	a.selected = 0
+	tab.state.GoTo(editor.Pos{Line: 0, Col: 0})
+
+	a.nextProblem(1)
+	if selection := tab.state.Selection(); selection.Start() != 20 {
+		t.Fatalf("the first problem: %+v", selection)
+	}
+	a.nextProblem(1)
+	if selection := tab.state.Selection(); selection.Start() != 36 {
+		t.Fatalf("the second problem: %+v", selection)
+	}
+	a.nextProblem(1)
+	if selection := tab.state.Selection(); selection.Start() != 47 {
+		t.Fatalf("the third problem: %+v", selection)
+	}
+	a.nextProblem(1)
+	if selection := tab.state.Selection(); selection.Start() != 20 {
+		t.Fatalf("no wrap at the end: %+v", selection)
+	}
+	a.nextProblem(-1)
+	if selection := tab.state.Selection(); selection.Start() != 47 {
+		t.Fatalf("no wrap at the start: %+v", selection)
 	}
 }

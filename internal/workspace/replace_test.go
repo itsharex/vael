@@ -71,3 +71,32 @@ func TestReplaceAllOverlapsAndEmptyQuery(t *testing.T) {
 		t.Fatalf("%q %d", got, n)
 	}
 }
+
+// TestReplaceAllOptionsWholeWordAndRegex covers replacing a word of its own
+// and a regular expression, whose replacement is literal.
+func TestReplaceAllOptionsWholeWordAndRegex(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(path, []byte("cat catalog Cat\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ReplaceAllOptions(context.Background(), root, []string{"a.txt"}, "cat", "X", ReplaceOptions{WholeWord: true})
+	if err != nil || result.Occurrences != 2 {
+		t.Fatalf("%+v %v", result, err)
+	}
+	got, _ := os.ReadFile(path)
+	if string(got) != "X catalog X\n" {
+		t.Fatalf("%q", got)
+	}
+	if err := os.WriteFile(path, []byte("cat dog\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result, err = ReplaceAllOptions(context.Background(), root, []string{"a.txt"}, "(cat) (dog)", "$1", ReplaceOptions{Regex: true})
+	if err != nil || result.Occurrences != 1 {
+		t.Fatalf("%+v %v", result, err)
+	}
+	got, _ = os.ReadFile(path)
+	if string(got) != "$1\n" {
+		t.Fatalf("the replacement was not literal: %q", got)
+	}
+}

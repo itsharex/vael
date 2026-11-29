@@ -50,17 +50,19 @@ func (e *Error) Error() string { return e.Message }
 // feature is older than the app talking to it: the handshake says so, and a
 // reconnect uploads the new core.
 const (
-	FeatureWatch     = "watch"      // subscriptions that push file changes
-	FeatureStreamRun = "stream.run" // tasks whose output streams
-	FeatureReplace   = "replace"    // replacement across the project
-	FeatureSymbols   = "symbols"    // the declarations of the project
-	FeatureClone     = "clone"      // cloning a repository into a folder
-	FeatureLSP       = "lsp"        // language servers the editor speaks to
-	FeatureDAP       = "dap"        // debug adapters the editor speaks to
+	FeatureWatch         = "watch"          // subscriptions that push file changes
+	FeatureStreamRun     = "stream.run"     // tasks whose output streams
+	FeatureReplace       = "replace"        // replacement across the project
+	FeatureSymbols       = "symbols"        // the declarations of the project
+	FeatureClone         = "clone"          // cloning a repository into a folder
+	FeatureLSP           = "lsp"            // language servers the editor speaks to
+	FeatureDAP           = "dap"            // debug adapters the editor speaks to
+	FeatureReadBytes     = "readbytes"      // a file's bytes, for previews of images and binary files
+	FeatureSearchOptions = "search.options" // regex and whole-word search and replacement
 )
 
 // RequiredFeatures are what the editor needs of a core.
-var RequiredFeatures = []string{FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone}
+var RequiredFeatures = []string{FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureReadBytes}
 
 // The codes of the errors the core reports.
 const (

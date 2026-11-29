@@ -270,6 +270,9 @@ func (a *app) shutdown() {
 	for _, t := range a.terms {
 		t.term.Close()
 	}
+	for _, tab := range a.tabs {
+		a.stopVideo(tab)
+	}
 	a.stopAgent()
 	a.stopLSP()
 	if a.debug != nil {

@@ -54,6 +54,59 @@ func (a *app) problemsOf() []problem {
 	return found
 }
 
+// nextProblem moves the caret to the next or previous problem of the file
+// that is open, wrapping at either end, as See's F8 does.
+func (a *app) nextProblem(delta int) {
+	tab := a.active()
+	if tab == nil || tab.state == nil || tab.diff != nil || tab.commitDiff != nil {
+		a.message, a.messageKind = "请先打开一个文件。", "info"
+		return
+	}
+	found := tab.state.Diagnostics()
+	if len(found) == 0 {
+		a.message, a.messageKind = "这个文件没有发现问题。", "info"
+		return
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].Start < found[j].Start })
+	cursor := tab.state.Cursor()
+	index := -1
+	// A caret on a problem moves from that problem; one between problems
+	// moves to the next in the direction it is going.
+	onProblem := false
+	for i, item := range found {
+		if cursor >= item.Start && cursor <= item.End {
+			index, onProblem = i+delta, true
+			break
+		}
+	}
+	if !onProblem {
+		if delta >= 0 {
+			for i, item := range found {
+				if item.Start > cursor {
+					index = i
+					break
+				}
+			}
+			if index < 0 {
+				index = 0
+			}
+		} else {
+			for i := len(found) - 1; i >= 0; i-- {
+				if found[i].Start < cursor {
+					index = i
+					break
+				}
+			}
+			if index < 0 {
+				index = len(found) - 1
+			}
+		}
+	}
+	index = (index%len(found) + len(found)) % len(found)
+	item := found[index]
+	tab.state.Select(item.Start, item.End)
+}
+
 // problems counts what the files that are open have.
 func (a *app) problems() int {
 	count := 0

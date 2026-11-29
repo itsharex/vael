@@ -153,3 +153,20 @@ func TestARenameTakesTheWordAtTheCaret(t *testing.T) {
 		t.Fatalf("a prompt without a server: %+v", a.symbolPrompt)
 	}
 }
+
+// TestQuickOpenReadsAColumn reads the place after a file name: a line, and
+// a line with a column, while a colon in the name stays part of it.
+func TestQuickOpenReadsAColumn(t *testing.T) {
+	if name, line, column := quickTargetPos("main.go:42:8"); name != "main.go" || line != 42 || column != 8 {
+		t.Fatalf("line and column: %q %d %d", name, line, column)
+	}
+	if name, line, column := quickTargetPos("main.go:42"); name != "main.go" || line != 42 || column != 0 {
+		t.Fatalf("line: %q %d %d", name, line, column)
+	}
+	if name, line, column := quickTargetPos("internal/a:b.go"); name != "internal/a:b.go" || line != 0 || column != 0 {
+		t.Fatalf("a colon in the name: %q %d %d", name, line, column)
+	}
+	if parts := parseQuickQuery("main.go:42:8@Run"); parts.line != 42 || parts.column != 8 || parts.symbol != "Run" {
+		t.Fatalf("the parts: %+v", parts)
+	}
+}

@@ -13,11 +13,14 @@ import (
 // commitDiff keeps all the files of one immutable commit in a single tab.
 type commitDiff struct {
 	hash, parent, subject, author, date, body string
-	files                                     []commitDiffFile
-	loading                                   bool
-	err                                       string
-	scroll                                    ui.ScrollState
-	cancel                                    context.CancelFunc
+	// compare is the branch or revision this diff compares the working
+	// tree with, when it is not a commit of its own.
+	compare string
+	files   []commitDiffFile
+	loading bool
+	err     string
+	scroll  ui.ScrollState
+	cancel  context.CancelFunc
 }
 
 type commitDiffFile struct {
@@ -168,14 +171,22 @@ func readCommitDiffFile(ctx context.Context, backend *core.Client, root string, 
 func (a *app) commitDiffView(c *ui.Context, p palette, d *commitDiff, pane int) {
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Row(c).FillWidth().Height(32).Shrink(0).Padding(0, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, commitIcon).Size(13, 13).TextColor(p.accent)
-			ui.Text(c, shortCommit(d.hash)).Font("monospace").FontSize(11).TextColor(p.accent)
-			ui.Text(c, d.subject).FontSize(12).TextColor(p.text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(d.body)
+			if d.compare != "" {
+				ui.Icon(c, branchIcon).Size(13, 13).TextColor(p.accent)
+				ui.Text(c, "与 "+d.compare+" 比较").FontSize(12).TextColor(p.text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				if d.parent != "" {
+					ui.Textf(c, "自 %s 起", shortCommit(d.parent)).Font("monospace").FontSize(10.5).TextColor(p.muted)
+				}
+			} else {
+				ui.Icon(c, commitIcon).Size(13, 13).TextColor(p.accent)
+				ui.Text(c, shortCommit(d.hash)).Font("monospace").FontSize(11).TextColor(p.accent)
+				ui.Text(c, d.subject).FontSize(12).TextColor(p.text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(d.body)
+			}
 			ui.Textf(c, "%d 个文件", len(d.files)).FontSize(10.5).TextColor(p.muted)
 			a.diffLayoutControls(c, p)
 		})
 		ui.Divider(c)
-		ui.Scroll(c).Key("commit diff " + d.hash).FillWidth().Grow(1).MinHeight(0).TrackScroll(&d.scroll).Children(func() {
+		ui.Scroll(c).Key("commit diff " + d.hash + " " + d.compare).FillWidth().Grow(1).MinHeight(0).TrackScroll(&d.scroll).Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				if d.author != "" {
 					ui.Text(c, d.author+" · "+d.date).FontSize(11).TextColor(p.muted).Padding(8, 10)

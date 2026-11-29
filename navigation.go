@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -240,10 +241,10 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 			})
 			if list.Submitted() && a.quickSelected >= 0 && a.quickSelected < len(matches) {
 				a.quickOpen = false
-				a.quickOpenFile(matches[a.quickSelected], parts.line, parts.symbol)
+				a.quickOpenFile(matches[a.quickSelected], parts.line, parts.column, parts.symbol)
 			} else if input.Submitted() && len(matches) > 0 {
 				a.quickOpen = false
-				a.quickOpenFile(matches[max(0, a.quickSelected)], parts.line, parts.symbol)
+				a.quickOpenFile(matches[max(0, a.quickSelected)], parts.line, parts.column, parts.symbol)
 			}
 			if len(matches) == 0 && !a.indexing {
 				ui.Text(c, "没有匹配的文件").FontSize(12).TextColor(p.muted)
@@ -493,23 +494,38 @@ func (a *app) restoreFiles(s workspace.Session) {
 // and the line to go to, as "main.go:42" says, as Sublime's Goto Anything
 // opens a file at a line.
 func quickTarget(query string) (string, int) {
-	at := strings.LastIndex(query, ":")
-	if at < 0 {
-		return query, 0
-	}
-	line, err := strconv.Atoi(strings.TrimSpace(query[at+1:]))
-	if err != nil || line <= 0 {
-		return query, 0
-	}
-	return strings.TrimSpace(query[:at]), line
+	name, line, _ := quickTargetPos(query)
+	return name, line
 }
 
-// quickOpenFile opens what the quick open found, at the line it named, and
-// at the declaration it named, if any.
-func (a *app) quickOpenFile(path string, line int, symbol string) {
+// quickTargetPos reads a line and a column too, as "main.go:42:8" names a
+// place, the way See accepts "file:line:column".
+func quickTargetPos(query string) (string, int, int) {
+	at := strings.LastIndex(query, ":")
+	if at < 0 {
+		return query, 0, 0
+	}
+	last, err := strconv.Atoi(strings.TrimSpace(query[at+1:]))
+	if err != nil || last <= 0 {
+		return query, 0, 0
+	}
+	rest := strings.TrimSpace(query[:at])
+	// A numeric part before the last one is the line, and the last the
+	// column.
+	if at2 := strings.LastIndex(rest, ":"); at2 >= 0 {
+		if line, err := strconv.Atoi(strings.TrimSpace(rest[at2+1:])); err == nil && line > 0 {
+			return strings.TrimSpace(rest[:at2]), line, last
+		}
+	}
+	return rest, last, 0
+}
+
+// quickOpenFile opens what the quick open found, at the line and column it
+// named, and at the declaration it named, if any.
+func (a *app) quickOpenFile(path string, line, column int, symbol string) {
 	full := a.joinPath(a.root, path)
 	if line > 0 {
-		a.pendingCaret[full] = editor.Pos{Line: line - 1}
+		a.pendingCaret[full] = editor.Pos{Line: line - 1, Col: max(0, column-1)}
 	}
 	if symbol != "" {
 		a.pendingSymbol = full + "|" + symbol
@@ -523,6 +539,7 @@ func (a *app) quickOpenFile(path string, line int, symbol string) {
 type quickQueryParts struct {
 	file       string
 	line       int
+	column     int
 	symbol     string
 	symbolOnly bool
 }
@@ -536,7 +553,7 @@ func parseQuickQuery(query string) quickQueryParts {
 		parts.symbolOnly = parts.file == ""
 	}
 	if !parts.symbolOnly {
-		parts.file, parts.line = quickTarget(parts.file)
+		parts.file, parts.line, parts.column = quickTargetPos(parts.file)
 	}
 	return parts
 }
@@ -615,4 +632,51 @@ func (a *app) symbolJump(tab *fileTab, symbol workspace.Symbol) {
 		return
 	}
 	tab.state.GoTo(editor.Pos{Line: symbol.Line - 1, Col: symbol.Column - 1})
+}
+
+// nextDeclaration moves the caret to the name of the next or previous
+// function, method or class in the file that is open, wrapping at either
+// end, as See's Next Method does.
+func (a *app) nextDeclaration(delta int) {
+	tab := a.active()
+	if tab == nil || tab.state == nil || tab.diff != nil || tab.commitDiff != nil {
+		a.message, a.messageKind = "请先打开一个文件。", "info"
+		return
+	}
+	var symbols []workspace.Symbol
+	for _, symbol := range workspace.SymbolsInFile(tab.path, tab.state.Buffer.String()) {
+		switch symbol.Kind {
+		case "func", "method", "class":
+			symbols = append(symbols, symbol)
+		}
+	}
+	if len(symbols) == 0 {
+		a.message, a.messageKind = "这个文件里没有函数或类。", "info"
+		return
+	}
+	sort.SliceStable(symbols, func(i, j int) bool { return symbols[i].Offset < symbols[j].Offset })
+	cursor := tab.state.Cursor()
+	index := -1
+	if delta >= 0 {
+		for i, symbol := range symbols {
+			if symbol.Offset > cursor {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			index = 0
+		}
+	} else {
+		for i := len(symbols) - 1; i >= 0; i-- {
+			if symbols[i].Offset < cursor {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			index = len(symbols) - 1
+		}
+	}
+	tab.state.Select(symbols[index].Offset, symbols[index].Offset)
 }

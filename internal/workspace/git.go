@@ -14,6 +14,16 @@ type Change struct{ Code, Path, Original string }
 func (c Change) Staged() bool   { return c.Code != "??" && c.Code[0] != ' ' }
 func (c Change) Unstaged() bool { return c.Code == "??" || c.Code[1] != ' ' }
 
+// Conflicted reports whether the file is in a merge conflict, as
+// porcelain's two columns say for unmerged paths.
+func (c Change) Conflicted() bool {
+	switch c.Code {
+	case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
+		return true
+	}
+	return false
+}
+
 type Repository struct {
 	Root, Branch string
 	Changes      []Change

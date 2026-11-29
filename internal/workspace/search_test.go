@@ -119,3 +119,39 @@ func TestSessionRoundTrip(t *testing.T) {
 		t.Fatal("accepted invalid session")
 	}
 }
+
+// TestSearchWholeWordAndRegex covers the other ways a query is read: a word
+// of its own, and a regular expression, each with case.
+func TestSearchWholeWordAndRegex(t *testing.T) {
+	root := t.TempDir()
+	text := "cat catalog Cat\nconcat cat\n"
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := SearchOptionsFor(context.Background(), root, []string{"a.txt"}, "cat", SearchOptions{WholeWord: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Matches) != 3 {
+		t.Fatalf("the words: %+v", result.Matches)
+	}
+	for _, match := range result.Matches {
+		if match.Start > 0 && text[match.Start-1] == 'n' {
+			t.Fatalf("a match inside a word: %+v", match)
+		}
+	}
+	result, err = SearchOptionsFor(context.Background(), root, []string{"a.txt"}, "c.t", SearchOptions{Regex: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Matches) != 5 {
+		t.Fatalf("the expression: %+v", result.Matches)
+	}
+	result, err = SearchOptionsFor(context.Background(), root, []string{"a.txt"}, "^cat", SearchOptions{Regex: true, MatchCase: true})
+	if err != nil || len(result.Matches) != 1 || result.Matches[0].Line != 1 {
+		t.Fatalf("the anchored expression: %+v %v", result.Matches, err)
+	}
+	if _, err := SearchOptionsFor(context.Background(), root, []string{"a.txt"}, "(", SearchOptions{Regex: true}); err == nil {
+		t.Fatal("an invalid expression was accepted")
+	}
+}

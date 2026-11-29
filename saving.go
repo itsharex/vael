@@ -108,6 +108,11 @@ func (a *app) autoSaveOnChange(tab *fileTab) {
 	if a.autoSave != autoSaveAfterDelay || tab == nil || tab.state == nil {
 		return
 	}
+	// A file in a merge conflict waits for the toolbar's Save and Stage:
+	// writing its markers on a delay would save a half-resolved file.
+	if len(a.conflictOf(tab)) > 0 || a.conflictChange(tab.path) != nil {
+		return
+	}
 	if tab.saving || !tab.state.Buffer.Modified() {
 		return
 	}

@@ -251,6 +251,8 @@ type app struct {
 	lastActive                       string
 	lastActiveTab                    *fileTab
 	previewTarget                    string
+	navBack, navForward              []location
+	navGoing                         bool
 	symbolPrompt                     *symbolRename
 	actions                          *actionList
 	refs                             *referenceList
@@ -474,8 +476,12 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 		t.term.Close()
 	}
 	a.generation++
+	for _, tab := range a.tabs {
+		a.stopVideo(tab)
+	}
 	a.root, a.tabs, a.terms = root, nil, nil
 	a.selected, a.termSelected = -1, -1
+	a.clearHistory()
 	a.entries, a.expanded, a.loading = map[string][]workspace.Entry{}, map[string]bool{root: true}, map[string]bool{}
 	a.forgetFileStamps()
 	a.repo, a.refreshing, a.gitBusy = nil, false, false

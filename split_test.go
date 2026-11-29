@@ -219,3 +219,41 @@ func TestTheSplitPaneShowsItsOwnFile(t *testing.T) {
 		t.Fatalf("%d editors are drawn: %v", editors, tt.Texts())
 	}
 }
+
+// TestTabsByNumberAndAcrossPanes covers Cmd+1 to Cmd+9 and moving the open
+// tab to the other editor pane.
+func TestTabsByNumberAndAcrossPanes(t *testing.T) {
+	a := newApp()
+	defer a.shutdown()
+	one := &fileTab{path: "/p/one.go", state: &editor.State{Buffer: editor.NewBuffer("one\n")}}
+	two := &fileTab{path: "/p/two.go", state: &editor.State{Buffer: editor.NewBuffer("two\n")}}
+	three := &fileTab{path: "/p/three.go", state: &editor.State{Buffer: editor.NewBuffer("three\n")}}
+	a.tabs = []*fileTab{one, two, three}
+	a.selected = 0
+
+	a.focusTabNumber(2)
+	if a.selected != 1 {
+		t.Fatalf("the second tab: %d", a.selected)
+	}
+	a.focusTabNumber(9)
+	if a.selected != 2 {
+		t.Fatalf("the last tab: %d", a.selected)
+	}
+	a.focusTabNumber(8)
+	if a.selected != 2 {
+		t.Fatalf("a number past the tabs moved: %d", a.selected)
+	}
+
+	a.selected = 0
+	a.moveTabToNextPane()
+	if !a.split || a.splitPath != one.path || a.focusPane != 1 {
+		t.Fatalf("the moved tab: split %v path %q pane %d", a.split, a.splitPath, a.focusPane)
+	}
+	if a.paneTab(1) != one {
+		t.Fatal("the right pane does not show the moved tab")
+	}
+	a.moveTabToNextPane()
+	if a.focusPane != 0 || a.selected != 0 {
+		t.Fatalf("the tab moved back: pane %d selected %d", a.focusPane, a.selected)
+	}
+}

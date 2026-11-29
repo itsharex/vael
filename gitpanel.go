@@ -48,6 +48,16 @@ func (a *app) gitChangesView(c *ui.Context, p palette) {
 		}
 		ui.Scroll(c).Label("变更文件列表").FillWidth().Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				conflicted := a.conflictedChanges()
+				if len(conflicted) > 0 {
+					ui.Column(c).FillWidth().Gap(1).Children(func() {
+						a.gitSectionCount(c, p, "冲突文件", len(conflicted))
+						for _, change := range conflicted {
+							change := change
+							a.gitConflictRow(c, p, change)
+						}
+					})
+				}
 				for _, staged := range []bool{true, false} {
 					ui.Column(c).FillWidth().Gap(1).Children(func() {
 						title := "工作区更改"
@@ -56,6 +66,9 @@ func (a *app) gitChangesView(c *ui.Context, p palette) {
 						}
 						a.gitSectionCount(c, p, title, a.changeCount(staged))
 						for _, change := range a.repo.Changes {
+							if change.Conflicted() {
+								continue
+							}
 							if staged && change.Staged() || !staged && change.Unstaged() {
 								a.gitChangeRow(c, p, change, staged)
 							}
@@ -108,6 +121,49 @@ func (a *app) gitChangeRow(c *ui.Context, p palette, change workspace.Change, st
 			a.openFile(a.joinPath(root, change.Path))
 		}
 	})
+}
+
+// conflictedChanges are the files Git reports as unmerged.
+func (a *app) conflictedChanges() []workspace.Change {
+	if a.repo == nil {
+		return nil
+	}
+	var found []workspace.Change
+	for _, change := range a.repo.Changes {
+		if change.Conflicted() {
+			found = append(found, change)
+		}
+	}
+	return found
+}
+
+// gitConflictRow is a file in a merge conflict: a click opens it with the
+// conflict toolbar above the editor.
+func (a *app) gitConflictRow(c *ui.Context, p palette, change workspace.Change) {
+	ui.Row(c).FillWidth().Height(24).Gap(2).AlignItems(ui.Center).Children(func() {
+		b := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(24).Padding(0, 4).Gap(6).Radius(4).
+			AlignItems(ui.Center).Justify(ui.Start).Label("解决冲突 " + change.Path)
+		if b.Hovered() {
+			b.Background(p.edge)
+		}
+		b.Tooltip("合并冲突 · 打开后可保留当前或传入的一侧")
+		b.Children(func() {
+			ui.Icon(c, alertIcon).Size(11, 11).TextColor(p.warn)
+			ui.Text(c, change.Path).Grow(1).MinWidth(0).FontSize(11).TextColor(p.text).SingleLine().Ellipsis("…")
+		})
+		if b.Clicked() {
+			a.openConflict(change)
+		}
+	})
+}
+
+// openConflict opens a conflicted file, whose toolbar puts the first
+// conflict in view.
+func (a *app) openConflict(change workspace.Change) {
+	if a.repo == nil {
+		return
+	}
+	a.openFile(a.joinPath(a.repo.Root, change.Path))
 }
 
 func (a *app) gitHistoryView(c *ui.Context, p palette) {

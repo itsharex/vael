@@ -184,3 +184,42 @@ func (a *app) focusPaneOn(pane int) {
 
 // splitIcon is two panes side by side.
 var splitIcon = lineIcon(`<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/>`)
+
+// focusTabNumber gives the keyboard to a tab by its place, as Cmd+1 to
+// Cmd+9 do; 9 is the last tab, as a browser's.
+func (a *app) focusTabNumber(number int) {
+	if len(a.tabs) == 0 || number <= 0 {
+		return
+	}
+	if number >= 9 {
+		a.focusTab(len(a.tabs) - 1)
+		return
+	}
+	if number <= len(a.tabs) {
+		a.focusTab(number - 1)
+	}
+}
+
+// moveTabToNextPane shows the tab that is open in the other editor pane,
+// opening the split when there is none, as See's Move Tab to Next Editor
+// does.
+func (a *app) moveTabToNextPane() {
+	index := a.activeIndex()
+	if index < 0 || index >= len(a.tabs) {
+		return
+	}
+	if !a.split {
+		a.splitEditor()
+		if !a.split {
+			return
+		}
+	}
+	path := a.tabs[index].path
+	if a.focusPane == 0 {
+		a.splitPath = path
+		a.focusPane = 1
+		return
+	}
+	a.selected = index
+	a.focusPane = 0
+}

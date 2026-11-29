@@ -87,7 +87,10 @@ func (a *app) updateWatchTargets() {
 	paths := []string{}
 	before := map[string]workspace.Stamp{}
 	for _, f := range a.tabs {
-		if f.state == nil || f.diff != nil {
+		if f.diff != nil {
+			continue
+		}
+		if f.state == nil && f.view == viewText {
 			continue
 		}
 		stamp, ok := a.stamps[f.path]
@@ -123,6 +126,11 @@ func (a *app) applyDiskChanges(changes []workspace.DiskChange) {
 			continue
 		}
 		a.stamps[change.Path] = change.After
+		if tab.state == nil {
+			// A picture or a binary file: its bytes are read again.
+			a.reloadPreview(tab)
+			continue
+		}
 		if tab.state.Buffer.Modified() {
 			a.stale[change.Path] = "文件已在磁盘上更改，你的修改尚未保存"
 			continue

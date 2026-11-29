@@ -13,6 +13,11 @@ import (
 
 const MaxFileSize = 8 << 20
 
+// MaxPreviewSize is the largest file the editor shows as an image or as
+// hexadecimal bytes: bigger files would cost more to send than to read in
+// a terminal.
+const MaxPreviewSize = 64 << 20
+
 type Entry struct {
 	Name, Path string
 	Dir        bool
@@ -83,6 +88,34 @@ func Read(path string) (string, error) {
 
 // Save checks the on-disk version before writing, preserving permissions and
 // avoiding silent replacement of edits made by another program.
+// ReadBytes reads a file as it is on disk, for a preview that does not
+// edit it: an image, or the bytes of a file that is not text.
+func ReadBytes(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("只能打开普通文件")
+	}
+	if info.Size() > MaxPreviewSize {
+		return nil, fmt.Errorf("文件超过 %d MiB，无法预览", MaxPreviewSize>>20)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxPreviewSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxPreviewSize {
+		return nil, fmt.Errorf("文件超过 %d MiB，无法预览", MaxPreviewSize>>20)
+	}
+	return data, nil
+}
+
 func Save(path, original, text string) error {
 	current, err := Read(path)
 	if err != nil {
