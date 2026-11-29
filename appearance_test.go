@@ -154,3 +154,38 @@ func TestWelcomeShowsTheRecentProjects(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 840)
 	tt.Frame()
 }
+
+// TestClosingSavedAndRightTabs covers the tab menu's bulk closes: saved
+// tabs go and unsaved ones stay, and tabs to the right of one go while the
+// active tab keeps the keyboard when it survives.
+func TestClosingSavedAndRightTabs(t *testing.T) {
+	a := newApp()
+	defer a.shutdown()
+	makeTab := func(name, text string) *fileTab {
+		b := editor.NewBuffer(text)
+		return &fileTab{path: "/p/" + name, state: &editor.State{Buffer: b}}
+	}
+	first, second, third, fourth := makeTab("a.go", "a\n"), makeTab("b.go", "b\n"), makeTab("c.go", "c\n"), makeTab("d.go", "d\n")
+	second.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// changed\n"})
+	a.tabs = []*fileTab{first, second, third, fourth}
+	a.selected = 2
+
+	a.closeSavedTabs()
+	if len(a.tabs) != 1 || a.tabs[0] != second {
+		t.Fatalf("the saved tabs were not closed: %+v", a.tabs)
+	}
+	if a.selected != 0 {
+		t.Fatalf("the keyboard is on %d", a.selected)
+	}
+
+	first, second, third, fourth = makeTab("a.go", "a\n"), makeTab("b.go", "b\n"), makeTab("c.go", "c\n"), makeTab("d.go", "d\n")
+	a.tabs = []*fileTab{first, second, third, fourth}
+	a.selected = 1
+	a.closeTabsToRight(1)
+	if len(a.tabs) != 2 || a.tabs[0] != first || a.tabs[1] != second {
+		t.Fatalf("the tabs to the right stayed: %+v", a.tabs)
+	}
+	if a.selected != 1 {
+		t.Fatalf("the active tab moved to %d", a.selected)
+	}
+}
