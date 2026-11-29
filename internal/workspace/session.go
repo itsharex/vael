@@ -45,6 +45,8 @@ type Session struct {
 	NoGuides    bool
 	NoAutoClose bool
 	NoNumbers   bool
+	// PageGuide is the column of the page guide, 0 for none.
+	PageGuide int
 	// Theme is the theme of the window, and Icons the theme of the marks
 	// of files; Dark is what a session from before them has.
 	Theme string

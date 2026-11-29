@@ -186,6 +186,7 @@ type app struct {
 	indent, whitespace               int
 	lineHeight                       float32
 	guides, autoClose, numbers       bool
+	pageGuide                        int
 	rightPanel                       bool
 	rightShare, logShare             float32
 	commitShare                      float32

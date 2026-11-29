@@ -46,6 +46,7 @@ func (a *app) resetSettingsSection(id string) {
 	case settingsEditor:
 		a.wrap = false
 		a.guides, a.autoClose, a.numbers, a.minimap = true, true, true, true
+		a.pageGuide = 0
 		a.autoSave = autoSaveOff
 		a.trimOnSave, a.finalNewline, a.formatOnSave = false, false, false
 		a.tabSize = 0
@@ -451,6 +452,9 @@ func (a *app) editorSettings(c *ui.Context, p palette) {
 			{"行尾", int(editor.WhitespaceTrailing)},
 		}, &a.whitespace)
 		a.settingsSwitch(c, p, "缩进参考线", "用竖线标出缩进层级", &a.guides)
+		a.settingsChoice(c, p, "页宽参考线", "在某一列画一条竖线，标出建议的行宽", []settingsOption{
+			{"关闭", 0}, {"80 列", 80}, {"100 列", 100}, {"120 列", 120},
+		}, &a.pageGuide)
 		a.settingsSwitch(c, p, "自动闭合括号", "输入括号或引号时成对插入", &a.autoClose)
 		a.settingsSwitch(c, p, "行号", "在左侧显示行号", &a.numbers)
 		a.settingsSwitch(c, p, "缩略图", "在编辑器右侧显示整份文件的缩略图，可点击或拖动跳转", &a.minimap)

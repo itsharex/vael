@@ -1058,6 +1058,11 @@ func (a *app) styleEditor(st *editor.State) {
 	st.Whitespace = editor.Whitespace(a.whitespace)
 	st.LineHeight = a.editorLineHeight()
 	st.NoIndentGuides = !a.guides
+	if a.pageGuide > 0 {
+		st.WrapGuides = []int{a.pageGuide}
+	} else {
+		st.WrapGuides = nil
+	}
 	st.NoAutoClose = !a.autoClose
 	if a.numbers {
 		st.LineNumbers = editor.LineNumbersOn

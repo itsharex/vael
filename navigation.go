@@ -470,7 +470,7 @@ func (a *app) recentView(c *ui.Context, p palette) {
 func (a *app) snapshot() workspace.Session {
 	s := workspace.Session{Root: a.root, SideWidth: a.sideWidth, EditorShare: a.editorShare, Sidebar: a.sidebar, Terminal: a.showBottom, RightPanel: a.rightPanel, Dark: a.dark, Wrap: a.wrap, Section: a.section, FontSize: a.fontSize,
 		TabSize: a.tabSize, Indent: a.indent, Whitespace: a.whitespace, LineHeight: a.lineHeight,
-		NoGuides: !a.guides, NoAutoClose: !a.autoClose, NoNumbers: !a.numbers,
+		NoGuides: !a.guides, NoAutoClose: !a.autoClose, NoNumbers: !a.numbers, PageGuide: a.pageGuide,
 		Theme: a.themeID, Icons: a.iconID, FontFamily: a.fontFamily, ActivitySize: float32(a.activitySize),
 		AutoSave: a.autoSave, TrimOnSave: a.trimOnSave, FinalNewline: a.finalNewline,
 		FormatOnSave: a.formatOnSave, Minimap: &a.minimap,
