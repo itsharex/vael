@@ -19,6 +19,17 @@ type task struct {
 	running  bool
 }
 
+// runNamedTask shows the task panel and runs a command there, as the Go
+// build and test commands do.
+func (a *app) runNamedTask(command string) {
+	if !a.requireProject() {
+		return
+	}
+	a.taskCommand = command
+	a.sidebar, a.section = true, "tasks"
+	a.runTask(command)
+}
+
 // runTask runs a command in the project directory, through the core, so that
 // it runs where the project is: on this machine, or in the environment the
 // editor is connected to.
