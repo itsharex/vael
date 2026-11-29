@@ -22,8 +22,13 @@ func main() {
 			root = session.Root
 		}
 	}
-	if len(os.Args) > 1 {
-		root, _ = filepath.Abs(os.Args[1])
+	launchRoot, anotherWindow := launchArgs(os.Args[1:])
+	if launchRoot != "" {
+		root, _ = filepath.Abs(launchRoot)
+	} else if anotherWindow {
+		// A launcher without a project opens the folder it was run in,
+		// never the project of the window that was already open.
+		root, _ = os.Getwd()
 	}
 	mygo.App.SetName("Vael")
 	mygo.App.WhenReady(func() {
@@ -82,7 +87,7 @@ func main() {
 			}
 		})
 		a.win.OnClosed(func() {
-			if pathErr == nil && a.root != "" {
+			if pathErr == nil && a.root != "" && !anotherWindow {
 				if err := workspace.SaveSession(sessionPath, a.snapshot()); err != nil {
 					log.Printf("保存会话失败: %v", err)
 				}
@@ -94,7 +99,7 @@ func main() {
 		})
 		a.menus()
 		go a.checkUpdates(false)
-		if len(os.Args) == 1 && sessionErr == nil && session.ConnectionKind != "" {
+		if !anotherWindow && len(os.Args) == 1 && sessionErr == nil && session.ConnectionKind != "" {
 			a.connectEnvironment(core.Connection{Kind: session.ConnectionKind, Target: session.Target, Root: session.Root, Binary: session.Binary})
 		} else {
 			a.openProject(root)
