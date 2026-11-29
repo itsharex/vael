@@ -127,6 +127,10 @@ type app struct {
 	recentBranches                   []string
 	branchPrompt                     *branchPrompt
 	revisionPrompt                   *revisionPrompt
+	compareOpen                      bool
+	compareQuery                     string
+	compareSelected                  int
+	compareShown                     string
 	recentFiles                      []string
 	recentOpen                       bool
 	recentQuery                      string

@@ -708,6 +708,7 @@ func (a *app) view(c *ui.Context) {
 	a.clonePromptView(c, p)
 	a.branchPromptView(c, p)
 	a.revisionPromptView(c, p)
+	a.compareView(c, p)
 	a.settingsView(c, p)
 	a.quickOpenView(c, p)
 	a.recentView(c, p)
