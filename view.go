@@ -1209,6 +1209,9 @@ func (a *app) changeCount(staged bool) int {
 		return 0
 	}
 	for _, change := range a.repo.Changes {
+		if change.Conflicted() {
+			continue
+		}
 		if staged && change.Staged() || !staged && change.Unstaged() {
 			count++
 		}
