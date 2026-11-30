@@ -2,7 +2,8 @@
   "name": "Vael",
   "slug": "vael",
   "identifier": "com.tk103331.vael",
-  "version": "0.8.0",
+  "version": "0.8.1",
+  "icon": "resources/icon.png",
   "linux": {
     "comment": "A native code editor built with MyGo"
   },

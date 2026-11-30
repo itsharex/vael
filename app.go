@@ -311,6 +311,9 @@ type app struct {
 	settingsShown                    int
 	agentAddOpen                     bool
 	agentAddName, agentAddCommand    string
+	agentEditName                    string
+	agentEditValueName               string
+	agentEditCommand                 string
 	agentRegistryOpen                bool
 	agentConfig                      []acpConfigOption
 	agentCanLoad                     bool

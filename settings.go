@@ -216,7 +216,7 @@ func (a *app) settingsBadge(section string) string {
 func (a *app) settingsTab(c *ui.Context, p palette, label, section string, icon *ui.SVG) {
 	active := a.settingsSection == section
 	b := ui.ButtonBase(c).FillWidth().Height(28).Padding(0, 8).Radius(5).Gap(7).
-		AlignItems(ui.Center).Label(label)
+		AlignItems(ui.Center).Justify(ui.Start).Label(label)
 	if active {
 		b.Background(p.selected)
 	} else if b.Hovered() {
@@ -242,6 +242,7 @@ func (a *app) settingsTab(c *ui.Context, p palette, label, section string, icon 
 		a.settingsSection = section
 		a.agentAddOpen = false
 		a.agentRegistryOpen = false
+		a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
 	}
 }
 
@@ -484,6 +485,9 @@ func (a *app) agentsSettings(c *ui.Context, p palette) {
 			ui.Row(c).FillWidth().Gap(4).Children(func() {
 				a.agentSettingsRow(c, p, agent)
 			})
+			if a.agentEditName == agent.Name {
+				a.agentEditView(c, p)
+			}
 		}
 		ui.Divider(c)
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
@@ -538,6 +542,12 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 		a.agentChosen = agent.Name
 		a.saveAgents()
 	}
+	if smallIconButton(c, pencilIcon, "编辑 "+agent.Name, p) {
+		a.agentEditName = agent.Name
+		a.agentEditValueName = agent.Name
+		a.agentEditCommand = agent.Command
+		a.agentAddOpen, a.agentRegistryOpen = false, false
+	}
 	if smallIconButton(c, xIcon, "移除 "+agent.Name, p) {
 		if a.agents.Default == agent.Name {
 			a.agents.Default = ""
@@ -546,8 +556,65 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 			a.agentChosen = ""
 		}
 		a.agents.Remove(agent.Name)
+		if a.agentEditName == agent.Name {
+			a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
+		}
 		a.saveAgents()
 	}
+}
+
+// agentEditView edits the name and launch command of an installed agent.
+// Registry environment variables and its icon stay attached to the entry.
+func (a *app) agentEditView(c *ui.Context, p palette) {
+	ui.Column(c).FillWidth().Padding(8).Gap(7).Background(p.wash).Radius(6).Children(func() {
+		ui.Text(c, "更改启动命令后，下次启动 Agent 时生效。").FontSize(9.5).TextColor(p.muted)
+		name := ui.TextInput(c, &a.agentEditValueName).FillWidth().Height(28).Padding(2, 6).
+			Placeholder("Agent 名称").Label("Agent 名称")
+		command := ui.TextInput(c, &a.agentEditCommand).FillWidth().Height(28).Padding(2, 6).
+			Placeholder("启动命令").Label("启动命令")
+		submitted := name.Submitted() || command.Submitted()
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Grow(1)
+			if quiet(c, "取消", false, p) {
+				a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
+			}
+			if ui.PrimaryButton(c, "保存修改").Clicked() || submitted {
+				a.saveAgentEdit()
+			}
+		})
+	})
+}
+
+func (a *app) saveAgentEdit() {
+	oldName := a.agentEditName
+	name, command := strings.TrimSpace(a.agentEditValueName), strings.TrimSpace(a.agentEditCommand)
+	if name == "" || command == "" {
+		a.message = "请填写 Agent 名称与启动命令。"
+		return
+	}
+	if name != oldName && a.agents.Has(name) {
+		a.message = "已有同名 Agent。"
+		return
+	}
+	for _, agent := range a.agents.Items {
+		if agent.Name != oldName {
+			continue
+		}
+		agent.Name, agent.Command = name, command
+		if err := a.agents.Add(agent); err != nil {
+			a.report(err)
+			return
+		}
+		break
+	}
+	if a.agents.Default == oldName {
+		a.agents.Default = name
+	}
+	if a.agentChosen == oldName {
+		a.agentChosen = name
+	}
+	a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
+	a.saveAgents()
 }
 
 // agentRegistryView offers the agents of the ACP registry: the index is

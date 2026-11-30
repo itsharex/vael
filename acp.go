@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"vael/internal/proc"
 )
@@ -426,16 +427,69 @@ type acpConn struct {
 // agentEnv is the environment an agent starts with: the editor's, and
 // what the registry asks of it, the registry's last.
 func agentEnv(base []string, env map[string]string) []string {
-	out := append([]string{}, base...)
-	keys := make([]string, 0, len(env))
+	values := make(map[string]string, len(base)+len(env))
+	for _, entry := range base {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok {
+			values[key] = value
+		}
+	}
 	for key := range env {
+		values[key] = env[key]
+	}
+	keys := make([]string, 0, len(values))
+	for key := range values {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
 	for _, key := range keys {
-		out = append(out, key+"="+env[key])
+		out = append(out, key+"="+values[key])
 	}
 	return out
+}
+
+// agentStartEnv adds the user's interactive shell paths. Desktop apps on
+// macOS and Linux often start with a smaller PATH than the user's terminal,
+// which leaves package managers such as npx and uvx unavailable.
+func agentStartEnv(env map[string]string) []string {
+	base := os.Environ()
+	if path := agentLoginPath(); path != "" {
+		merged := make(map[string]string, len(env)+1)
+		for key, value := range env {
+			merged[key] = value
+		}
+		if _, set := merged["PATH"]; !set {
+			merged["PATH"] = path
+		}
+		env = merged
+	}
+	return agentEnv(base, env)
+}
+
+func agentLoginPath() string {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return ""
+	}
+	shell := "/bin/bash"
+	if runtime.GOOS == "darwin" {
+		shell = "/bin/zsh"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, shell, "-ilc", `printf '%s\0' "$PATH"`)
+	output, err := command.Output()
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(string(output), "\x00")
+	for i := len(parts) - 1; i >= 0; i-- {
+		path := strings.TrimSpace(parts[i])
+		if path != "" && strings.Contains(path, "/") {
+			return path
+		}
+	}
+	return ""
 }
 
 // startACP runs an agent, and starts reading what it says.
@@ -446,11 +500,9 @@ func startACP(ctx context.Context, command string, env map[string]string, handle
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
-	if len(env) > 0 {
-		// The environment of the agent is the editor's, and what the
-		// registry asks of it.
-		cmd.Env = agentEnv(os.Environ(), env)
-	}
+	// The environment is the editor's, what the registry asks of it, and
+	// the package-manager paths from the user's interactive shell.
+	cmd.Env = agentStartEnv(env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
