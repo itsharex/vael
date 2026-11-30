@@ -290,20 +290,12 @@ func (a *app) rightView(c *ui.Context, p palette) {
 			if item.ID == "agent" {
 				ui.Icon(c, agentIcon).Size(14, 14).TextColor(p.accent)
 				ui.Text(c, item.Title).FontSize(12).FontWeight(650).TextColor(p.text)
-				if name := a.chosenAgentName(); name != "" {
-					ui.Text(c, "· "+name).FontSize(11).TextColor(p.muted).SingleLine().Ellipsis("…")
-				}
 				ui.Box(c).Grow(1)
 				if a.agentStatus != "" {
 					ui.Text(c, a.agentStatus).FontSize(9.5).TextColor(p.muted).SingleLine().Ellipsis("…")
 				}
 				a.agentHistoryButton(c, p)
 				a.agentNewChatButton(c, p)
-				if a.agentConn != nil {
-					if smallIconButton(c, xCircleIcon, "停止 Agent", p) {
-						a.stopAgent()
-					}
-				}
 				return
 			}
 			ui.Text(c, item.Title).FontSize(12).FontWeight(650).TextColor(p.text).Grow(1)
@@ -509,20 +501,20 @@ func (a *app) view(c *ui.Context) {
 			ui.Text(c, "/").FontSize(12).TextColor(p.muted).DragWindow()
 			// The environment comes before the project: the project is
 			// opened in the environment the editor runs in.
-			envName, envIcon := "本机环境", folderIcon
+			envName, envKind := "本机环境", ""
 			if a.connection != nil {
 				envName = a.connection.Target
 				if envName == "" {
 					envName = strings.ToUpper(a.connection.Kind)
 				}
-				envIcon = monitorIcon
+				envKind = a.connection.Kind
 			}
 			env := ui.ButtonBase(c).Height(24).Padding(0, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label("环境：" + envName)
 			if env.Hovered() {
 				env.Background(p.edge)
 			}
 			env.Children(func() {
-				ui.Icon(c, envIcon).Size(13, 13).TextColor(p.muted)
+				environmentMark(c, envKind, 13, p)
 				ui.Text(c, envName).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 				ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
 			})

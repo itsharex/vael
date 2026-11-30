@@ -162,6 +162,7 @@ func (a *app) startAgent() {
 				a.agentStarting = false
 				a.agentConn = conn
 				a.agentSession = session.SessionID
+				a.markChatCreated(session.SessionID, name)
 				a.agentCanLoad = init.AgentCapabilities.LoadSession
 				a.agentCanList = init.canListSessions()
 				a.agentCanFork = init.canForkSessions()
@@ -1115,19 +1116,12 @@ func (a *app) agentToolbar(c *ui.Context, p palette) {
 		a.agentNewChatButton(c, p)
 		a.agentHistoryButton(c, p)
 		ui.Box(c).Grow(1)
-		// The turn is stopped by the one button in the composer: a second
-		// stop here would be the same action twice.
+		// The running turn can be stopped from the composer.
 		if a.agentStatus != "" {
 			ui.Text(c, a.agentStatus).FontSize(10).TextColor(p.muted)
 		}
-		if a.agentConn == nil {
-			if smallIconButton(c, playIcon, "启动 Agent", p) {
-				a.startAgent()
-			}
-		} else {
-			if smallIconButton(c, xCircleIcon, "停止 Agent", p) {
-				a.stopAgent()
-			}
+		if a.agentConn == nil && smallIconButton(c, playIcon, "启动 Agent", p) {
+			a.startAgent()
 		}
 	})
 }
@@ -1231,6 +1225,7 @@ func (a *app) restartAgentSession() {
 			}
 			a.chatWithTab(tab, func() {
 				a.agentSession = session.SessionID
+				a.markChatCreated(session.SessionID, a.chosenAgentName())
 				a.agentConfig = session.ConfigOptions
 				a.agentModes = session.Modes.AvailableModes
 				a.agentModeID = session.Modes.CurrentModeID
@@ -1306,6 +1301,7 @@ func (a *app) openForkedChat(source, name string, session acpSession) {
 	state.lines = append(state.lines, agentLine{Kind: "note", Text: "已从「" + name + "」分叉出新会话。"})
 	tab := &chatTab{id: a.nextChatID(), title: "分叉：" + name, agent: a.chosenAgentName(),
 		updated: time.Now().Format(time.RFC3339), state: state}
+	a.markChatCreated(session.SessionID, tab.agent)
 	a.chatTabs = append(a.chatTabs, tab)
 	a.chatActivate(len(a.chatTabs) - 1)
 	// What the agent said about the fork before it had a tab goes here.

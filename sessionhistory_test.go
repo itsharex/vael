@@ -47,7 +47,7 @@ func TestTheAgentHistoryListsAndLoads(t *testing.T) {
 	}
 }
 
-func TestTheToolbarHasOneStop(t *testing.T) {
+func TestTheAgentPanelHasNoStopAgentButton(t *testing.T) {
 	a, queue := startAgentHelper(t)
 	defer a.stopAgent()
 	a.rightPanel = true
@@ -58,8 +58,8 @@ func TestTheToolbarHasOneStop(t *testing.T) {
 	if _, ok := tt.Find("取消本轮"); ok {
 		t.Fatalf("the toolbar still cancels the turn: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("停止 Agent"); !ok {
-		t.Fatalf("the agent can no longer be stopped: %v", tt.Texts())
+	if _, ok := tt.Find("停止 Agent"); ok {
+		t.Fatalf("the panel still shows a stop-agent button: %v", tt.Texts())
 	}
 	if _, ok := tt.Find("停止"); !ok {
 		t.Fatalf("the composer's stop is gone: %v", tt.Texts())

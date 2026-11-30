@@ -55,7 +55,7 @@ func (a *app) setChatMeta(session string, meta workspace.Chat) {
 	if a.chats == nil {
 		a.chats = workspace.Chats{}
 	}
-	if meta.Title == "" && !meta.Pinned {
+	if meta.Title == "" && !meta.Pinned && !meta.CreatedByVael && meta.Agent == "" {
 		delete(a.chats, session)
 	} else {
 		a.chats[session] = meta
@@ -63,6 +63,21 @@ func (a *app) setChatMeta(session string, meta workspace.Chat) {
 	if a.chatsPath != "" {
 		a.report(workspace.SaveChats(a.chatsPath, a.chats))
 	}
+}
+
+// markChatCreated records that Vael created this ACP session, and which
+// configured Agent owns it. This lets history exclude sessions created by
+// other clients and show the right Agent icon.
+func (a *app) markChatCreated(session, agent string) {
+	if session == "" {
+		return
+	}
+	meta := a.chatMetaOf(session)
+	meta.CreatedByVael = true
+	if agent != "" {
+		meta.Agent = agent
+	}
+	a.setChatMeta(session, meta)
 }
 
 // chatTitleOfSession is the name the history shows: the user's, the
@@ -141,4 +156,15 @@ func (a *app) openHistorySession(session acpSessionInfo) {
 	a.chatActivate(a.chatIndexOf(tab))
 	a.rightPanel, a.rightSection = true, "agent"
 	a.loadAgentSession(session)
+}
+
+// vaelChatSessions keeps only sessions whose creation Vael recorded.
+func (a *app) vaelChatSessions(sessions []acpSessionInfo) []acpSessionInfo {
+	filtered := make([]acpSessionInfo, 0, len(sessions))
+	for _, session := range sessions {
+		if a.chatMetaOf(session.SessionID).CreatedByVael {
+			filtered = append(filtered, session)
+		}
+	}
+	return filtered
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -71,20 +73,15 @@ func (a *app) connectEnvironment(c core.Connection, discard ...bool) {
 		var backend *core.Client
 		var err error
 		var info core.FileInfo
-		// The host is asked what it is, and the core that sits beside the
-		// editor is sent to it if there is not one, as Lapce sends its
-		// proxy before it opens a remote project.
-		if local := core.LocalCorePath(); local != "" {
-			steps = append(steps, "安装核心")
-			installed, installErr := c.EnsureCore(ctx, local)
-			if installErr != nil && (c.Kind == core.KindSSH || c.Kind == core.KindDocker) {
-				// Without a core on the host nothing works; the editor
-				// still tries the command the user asked for, which may
-				// point at a core of its own.
-				err = installErr
-			} else if installErr == nil && c.Binary == "" {
-				c.Binary = installed
-			}
+		// Install or verify the core built for the target environment before
+		// starting it.
+		local := core.LocalCorePath()
+		steps = append(steps, "安装核心")
+		installed, installErr := c.EnsureCore(ctx, local)
+		if installErr != nil {
+			err = installErr
+		} else if c.Binary == "" {
+			c.Binary = installed
 		}
 		if err == nil {
 			steps = append(steps, "启动核心")
@@ -141,6 +138,34 @@ func sshCredentialKey(c core.Connection) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", c.Target, c.Port)))
 	return "ssh-" + hex.EncodeToString(sum[:16])
 }
+
+func (a *app) refreshDockerContainers(host string) {
+	if a.dockerContainersLoading && a.dockerContainersHost == host {
+		return
+	}
+	a.dockerContainersHost = host
+	a.dockerContainersLoading = true
+	a.dockerContainersError = ""
+	a.dockerContainersVersion++
+	version := a.dockerContainersVersion
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		containers, err := core.ListDockerContainers(ctx, host)
+		a.update(func() {
+			if version != a.dockerContainersVersion || a.connectionPrompt == nil || a.connectionPrompt.Kind != core.KindDocker || a.connectionPrompt.DockerHost != host {
+				return
+			}
+			a.dockerContainersLoading = false
+			if err != nil {
+				a.dockerContainersError = err.Error()
+				return
+			}
+			a.dockerContainers = containers
+		}, nil)
+	}()
+}
+
 func (a *app) connectionDialog(c *ui.Context, p palette) {
 	if a.connectionPrompt == nil {
 		return
@@ -213,8 +238,33 @@ func (a *app) connectionDialog(c *ui.Context, p palette) {
 				})
 			}
 			if config.Kind == core.KindDocker {
-				ui.Text(c, "Docker Host（留空自动检测）").FontSize(12).TextColor(p.muted)
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Docker Host（留空自动检测）").FontSize(12).TextColor(p.muted)
+					ui.Spacer(c)
+					if quietRow(c, "刷新容器", false, p).Disabled(a.connecting || a.dockerContainersLoading).Clicked() {
+						a.refreshDockerContainers(config.DockerHost)
+					}
+				})
 				ui.TextInput(c, &config.DockerHost).FillWidth().Placeholder("自动检测本机 Docker").Label("Docker Host").ReadOnly(a.connecting)
+				if a.dockerContainersHost != config.DockerHost {
+					a.refreshDockerContainers(config.DockerHost)
+				}
+				if a.dockerContainersLoading {
+					ui.Text(c, "正在读取运行中的容器…").FontSize(11).TextColor(p.muted)
+				} else if a.dockerContainersError != "" {
+					ui.Text(c, a.dockerContainersError).FontSize(11).TextColor(p.danger)
+				} else if len(a.dockerContainers) == 0 {
+					ui.Text(c, "没有运行中的容器").FontSize(11).TextColor(p.muted)
+				} else {
+					ui.Column(c).FillWidth().Gap(3).Children(func() {
+						for _, item := range a.dockerContainers {
+							label := item.Name + "  ·  " + item.ID + "  ·  " + item.Image
+							if quietRow(c, label, config.Target == item.ID || config.Target == item.Name, p).FillWidth().Clicked() && !a.connecting {
+								config.Target = item.ID
+							}
+						}
+					})
+				}
 			}
 			ui.Text(c, "目标环境中的项目绝对路径").FontSize(12).TextColor(p.muted)
 			ui.TextInput(c, &config.Root).FillWidth().ReadOnly(a.connecting).Label("环境项目路径")
@@ -225,7 +275,7 @@ func (a *app) connectionDialog(c *ui.Context, p palette) {
 				a.saveConnectionProfile(*config)
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(p.muted)
-			ui.Text(c, "连接时会把编辑器旁的 vael-core 上传到目标环境并自动安装（SSH）；目标环境还需 Git。").FontSize(11).TextColor(p.muted)
+			ui.Text(c, "连接时会按目标系统和架构安装匹配的 vael-core；目标环境还需 Git。").FontSize(11).TextColor(p.muted)
 			ui.Row(c).FillWidth().Gap(8).Children(func() {
 				if ui.Button(c, "打开本地项目").Disabled(a.connecting).Clicked() {
 					open = false

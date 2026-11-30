@@ -1,10 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +19,7 @@ import (
 // Version is the version of the core and of the app that speaks with it.
 // It changes with the core's behavior, so that a remote one is replaced
 // when it is older.
-const Version = "0.8.3"
+const Version = "0.9.0"
 
 // Connection describes how to reach the machine the core runs on. The
 // credentials are kept outside the editor's saved settings.
@@ -207,6 +209,20 @@ type HostInfo struct {
 	Arch     string
 }
 
+func (h HostInfo) Validate() error {
+	switch h.Platform {
+	case "linux", "darwin":
+	default:
+		return fmt.Errorf("暂不支持在 %q 系统安装 vael-core", h.Platform)
+	}
+	switch h.Arch {
+	case "amd64", "arm64":
+	default:
+		return fmt.Errorf("暂不支持在 %q 架构安装 vael-core", h.Arch)
+	}
+	return nil
+}
+
 // Probe asks the host what it is, as Lapce does before it chooses the
 // program to send it.
 func (c Connection) Probe(ctx context.Context) (HostInfo, error) {
@@ -218,10 +234,10 @@ func (c Connection) Probe(ctx context.Context) (HostInfo, error) {
 		lines := strings.Split(strings.TrimSpace(out), "\n")
 		info := HostInfo{}
 		if len(lines) > 0 {
-			info.Platform = strings.ToLower(strings.TrimSpace(lines[0]))
+			info.Platform = normalizePlatform(strings.TrimSpace(lines[0]))
 		}
 		if len(lines) > 1 {
-			info.Arch = strings.ToLower(strings.TrimSpace(lines[1]))
+			info.Arch = normalizeArch(strings.TrimSpace(lines[1]))
 		}
 		return info, nil
 	}
@@ -233,10 +249,10 @@ func (c Connection) Probe(ctx context.Context) (HostInfo, error) {
 		lines := strings.Split(strings.TrimSpace(out), "\n")
 		info := HostInfo{}
 		if len(lines) > 0 {
-			info.Platform = strings.ToLower(strings.TrimSpace(lines[0]))
+			info.Platform = normalizePlatform(strings.TrimSpace(lines[0]))
 		}
 		if len(lines) > 1 {
-			info.Arch = strings.ToLower(strings.TrimSpace(lines[1]))
+			info.Arch = normalizeArch(strings.TrimSpace(lines[1]))
 		}
 		return info, nil
 	}
@@ -251,117 +267,131 @@ func (c Connection) Probe(ctx context.Context) (HostInfo, error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	info := HostInfo{}
 	if len(lines) > 0 {
-		info.Platform = strings.ToLower(strings.TrimSpace(lines[0]))
+		info.Platform = normalizePlatform(strings.TrimSpace(lines[0]))
 	}
 	if len(lines) > 1 {
-		info.Arch = strings.ToLower(strings.TrimSpace(lines[1]))
+		info.Arch = normalizeArch(strings.TrimSpace(lines[1]))
 	}
 	return info, nil
+}
+
+func normalizePlatform(platform string) string {
+	return strings.ToLower(platform)
+}
+
+func normalizeArch(arch string) string {
+	switch strings.ToLower(arch) {
+	case "x86_64", "x64":
+		return "amd64"
+	case "aarch64":
+		return "arm64"
+	default:
+		return strings.ToLower(arch)
+	}
 }
 
 // CorePath is where the core lives on the host.
 func (c Connection) CorePath() string { return c.corePath() }
 
-// EnsureCore makes sure the host has a core of this version, and says where
-// it is. The binary that sits beside the editor is sent to the host, as
-// Lapce sends its proxy.
+// EnsureCore makes sure the host has a core of this version, choosing a
+// binary for the operating system and architecture the host reports.
 func (c Connection) EnsureCore(ctx context.Context, local string) (string, error) {
 	path := c.CorePath()
-	if c.Kind == KindDocker {
-		out, err := c.runDocker(ctx, shellPath(path)+" --version", nil)
-		if err == nil && strings.TrimSpace(out) == "vael-core "+Version {
-			return path, nil
-		}
-		installed, installErr := c.installDockerCore(ctx, local)
-		if installErr != nil {
-			if err != nil {
-				return path, fmt.Errorf("目标环境中没有可用的核心（%s）：%w\n%s", path, installErr, strings.TrimSpace(out))
-			}
-			return path, fmt.Errorf("Docker 容器中的核心版本不匹配，自动安装失败：%w", installErr)
-		}
-		out, err = c.runDocker(ctx, shellPath(installed)+" --version", nil)
-		if err != nil || strings.TrimSpace(out) != "vael-core "+Version {
-			return path, fmt.Errorf("核心已上传，但无法在 Docker 容器中运行：%v %s", err, strings.TrimSpace(out))
-		}
-		return path, nil
-	}
-	if c.Kind == KindSSH && c.Auth != "" {
-		out, err := c.runSSH(ctx, shellPath(path)+" --version", nil)
-		if err == nil && strings.TrimSpace(out) == "vael-core "+Version {
-			return path, nil
-		}
-		if local == "" {
-			if err != nil {
-				return path, fmt.Errorf("远端核心不可用：%w", err)
-			}
-			return path, fmt.Errorf("远端核心版本不匹配：%s", strings.TrimSpace(out))
-		}
-		file, openErr := os.Open(local)
-		if openErr != nil {
-			return path, openErr
-		}
-		defer file.Close()
-		install := fmt.Sprintf("mkdir -p %s && cat > %s && chmod +x %s", shellPath(filepath.Dir(path)), shellPath(path), shellPath(path))
-		if _, err := c.runSSH(ctx, install, file); err != nil {
-			return path, fmt.Errorf("上传核心失败：%w", err)
-		}
-		out, err = c.runSSH(ctx, shellPath(path)+" --version", nil)
-		if err != nil || strings.TrimSpace(out) != "vael-core "+Version {
-			return path, fmt.Errorf("核心已上传，但无法在目标环境运行：%v %s", err, out)
-		}
-		return path, nil
-	}
-	if c.Kind != KindSSH {
-		// WSL and Docker have a core of their own: the editor only asks
-		// whether it is there.
-		command, err := c.hostCommand(shellPath(path) + " --version")
-		if err != nil {
-			return path, err
-		}
-		if _, err = runCommand(ctx, command); err != nil {
-			return path, fmt.Errorf("目标环境中没有可用的核心（%s）：%w", path, err)
-		}
-		return path, nil
-	}
-	if local == "" {
-		return path, nil
-	}
-	command, err := c.hostCommand(shellPath(path) + " --version")
+	info, err := c.Probe(ctx)
 	if err != nil {
+		return path, fmt.Errorf("无法识别目标环境的系统和架构：%w", err)
+	}
+	if err := info.Validate(); err != nil {
 		return path, err
 	}
-	if out, err := runCommand(ctx, command); err == nil && strings.TrimSpace(out) == "vael-core "+Version {
+	if out, err := c.runHost(ctx, shellPath(path)+" --version", nil); err == nil && strings.TrimSpace(out) == "vael-core "+Version {
 		return path, nil
 	}
-	if err := c.upload(ctx, local, path); err != nil {
-		return path, err
+	binary, err := coreBinary(ctx, local, info)
+	if err != nil {
+		return path, fmt.Errorf("无法取得 %s/%s 的 vael-core：%w", info.Platform, info.Arch, err)
 	}
-	if out, err := runCommand(ctx, command); err != nil || strings.TrimSpace(out) != "vael-core "+Version {
-		return path, fmt.Errorf("核心已上传，但无法在目标环境运行：%v %s", err, out)
+	if err := c.installCore(ctx, path, binary); err != nil {
+		return path, fmt.Errorf("安装目标环境的 vael-core 失败：%w", err)
+	}
+	out, err := c.runHost(ctx, shellPath(path)+" --version", nil)
+	if err != nil || strings.TrimSpace(out) != "vael-core "+Version {
+		return path, fmt.Errorf("目标核心已安装，但无法运行：%v %s", err, strings.TrimSpace(out))
 	}
 	return path, nil
 }
 
-// upload sends the core to the host. The bytes go through the shell, which
-// the editor already trusts, so that no other tool is needed.
-func (c Connection) upload(ctx context.Context, local, remote string) error {
-	file, err := os.Open(local)
+func (c Connection) runHost(ctx context.Context, command string, input io.Reader) (string, error) {
+	if c.Kind == KindDocker {
+		return c.runDocker(ctx, command, input)
+	}
+	if c.Kind == KindSSH && c.Auth != "" {
+		return c.runSSH(ctx, command, input)
+	}
+	cmd, err := c.hostCommand(command)
 	if err != nil {
+		return "", err
+	}
+	process := exec.CommandContext(ctx, cmd.Program, cmd.Args...)
+	process.Stdin = input
+	output, err := process.CombinedOutput()
+	if err != nil {
+		return string(output), fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return string(output), nil
+}
+
+func (c Connection) installCore(ctx context.Context, remote string, binary []byte) error {
+	if c.Kind == KindDocker {
+		home, err := c.runDocker(ctx, `printf '%s' "$HOME"`, nil)
+		if err != nil {
+			return err
+		}
+		remote = strings.Replace(remote, "$HOME", strings.TrimSpace(home), 1)
+		_, err = c.installDockerCore(ctx, remote, binary)
 		return err
 	}
-	defer file.Close()
-	command, err := c.hostCommand(fmt.Sprintf("mkdir -p %s && cat > %s && chmod +x %s",
-		shellPath(filepath.Dir(remote)), shellPath(remote), shellPath(remote)))
+	command := fmt.Sprintf("mkdir -p %s && cat > %s && chmod +x %s",
+		shellPath(filepath.Dir(remote)), shellPath(remote), shellPath(remote))
+	_, err := c.runHost(ctx, command, bytes.NewReader(binary))
 	if err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, command.Program, command.Args...)
-	cmd.Stdin = file
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("上传核心失败: %w\n%s", err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("上传核心失败：%w", err)
 	}
 	return nil
+}
+
+const coreReleaseRepository = "tk103331/vael"
+
+func coreBinary(ctx context.Context, local string, host HostInfo) ([]byte, error) {
+	if runtime.GOOS == host.Platform && runtime.GOARCH == host.Arch && local != "" {
+		if binary, err := os.ReadFile(local); err == nil {
+			return binary, nil
+		}
+	}
+	asset := fmt.Sprintf("vael-core-%s-%s", host.Platform, host.Arch)
+	url := fmt.Sprintf("https://github.com/%s/releases/download/v%s/%s", coreReleaseRepository, Version, asset)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("User-Agent", "Vael")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("下载核心失败：HTTP %s（%s）", response.Status, asset)
+	}
+	const maxCoreSize = 128 << 20
+	binary, err := io.ReadAll(io.LimitReader(response.Body, maxCoreSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(binary) == 0 || len(binary) > maxCoreSize {
+		return nil, fmt.Errorf("核心文件大小无效：%d 字节", len(binary))
+	}
+	return binary, nil
 }
 
 // Connect starts the core on the host and talks with it.

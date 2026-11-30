@@ -523,7 +523,9 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 	chosen := agent.Name == a.agents.Default
 	b := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(40).Padding(0, 8).Gap(8).Radius(5).
 		AlignItems(ui.Center).Label(agent.Name)
-	if b.Hovered() {
+	if a.agentSettingsSelected == agent.Name {
+		b.Background(p.selected)
+	} else if b.Hovered() {
 		b.Background(p.edge)
 	}
 	b.Children(func() {
@@ -540,11 +542,10 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 		}
 	})
 	if b.Clicked() {
-		a.agents.Default = agent.Name
-		a.agentChosen = agent.Name
-		a.saveAgents()
+		a.agentSettingsSelected = agent.Name
 	}
 	if smallIconButton(c, pencilIcon, "编辑 "+agent.Name, p) {
+		a.agentSettingsSelected = agent.Name
 		a.agentEditName = agent.Name
 		a.agentEditValueName = agent.Name
 		a.agentEditCommand = agent.Command
@@ -554,10 +555,10 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 		if a.agents.Default == agent.Name {
 			a.agents.Default = ""
 		}
-		if a.agentChosen == agent.Name {
-			a.agentChosen = ""
-		}
 		a.agents.Remove(agent.Name)
+		if a.agentSettingsSelected == agent.Name {
+			a.agentSettingsSelected = ""
+		}
 		if a.agentEditName == agent.Name {
 			a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
 		}
@@ -623,8 +624,8 @@ func (a *app) saveAgentEdit() {
 	if a.agents.Default == oldName {
 		a.agents.Default = name
 	}
-	if a.agentChosen == oldName {
-		a.agentChosen = name
+	if a.agentSettingsSelected == oldName {
+		a.agentSettingsSelected = name
 	}
 	a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
 	a.saveAgents()

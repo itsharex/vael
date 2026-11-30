@@ -1,10 +1,12 @@
 package main
 
 import (
+	"hash/fnv"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -22,42 +24,44 @@ type clonePrompt struct {
 	url, parent, name string
 }
 
-// projectBadge is the badge of a project, as an IDE's: the language it is
-// written in, from the files of its root.
+// projectBadge uses the project's name so the same project keeps its badge
+// across machines and language changes.
 func (a *app) projectBadge(root string) (string, ui.Color, bool) {
-	files := make(map[string]bool, len(a.index.Files))
-	for _, f := range a.index.Files {
-		files[f] = true
+	name := filepath.Base(filepath.Clean(root))
+	if name == "." || name == string(filepath.Separator) || name == "" {
+		name = root
 	}
-	has := func(name string) bool {
-		if files[name] {
-			return true
+	letters := make([]rune, 0, 2)
+	for _, word := range strings.FieldsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		for _, letter := range word {
+			letters = append(letters, unicode.ToUpper(letter))
+			break
 		}
-		if root == "" || a.connection != nil {
-			return false
+		if len(letters) == 2 {
+			break
 		}
-		_, err := os.Stat(filepath.Join(root, name))
-		return err == nil
 	}
-	switch {
-	case has("go.mod"):
-		return "GO", ui.Hex("#00a7d0"), true
-	case has("package.json"):
-		return "JS", ui.Hex("#b8a01a"), true
-	case has("Cargo.toml"):
-		return "RS", ui.Hex("#b7410e"), true
-	case has("pyproject.toml") || has("requirements.txt"):
-		return "PY", ui.Hex("#3572a5"), true
-	case has("pom.xml") || has("build.gradle") || has("build.gradle.kts"):
-		return "JV", ui.Hex("#b07219"), true
-	case has("Gemfile"):
-		return "RB", ui.Hex("#701516"), true
-	case has("composer.json"):
-		return "PHP", ui.Hex("#4f5d95"), true
-	case has("CMakeLists.txt"):
-		return "C", ui.Hex("#5c6bc0"), true
+	if len(letters) == 0 {
+		for _, letter := range name {
+			if unicode.IsLetter(letter) || unicode.IsDigit(letter) {
+				letters = append(letters, unicode.ToUpper(letter))
+				break
+			}
+		}
 	}
-	return "", ui.Color{}, false
+	if len(letters) == 0 {
+		return "", ui.Color{}, false
+	}
+	var initials strings.Builder
+	for _, letter := range letters {
+		initials.WriteRune(letter)
+	}
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(strings.ToLower(name)))
+	colors := []string{"#5b6ee1", "#b07219", "#008b8b", "#9b59b6", "#d35400", "#2874a6", "#6c8e3b", "#ad4e68"}
+	return initials.String(), ui.Hex(colors[hash.Sum32()%uint32(len(colors))]), true
 }
 
 // projectBadgeView draws the badge of a project, or a folder when its

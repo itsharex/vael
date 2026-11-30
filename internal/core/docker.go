@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"strings"
 
@@ -15,26 +14,12 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
-func (c Connection) installDockerCore(ctx context.Context, local string) (string, error) {
-	if local == "" || c.Binary != "" {
+func (c Connection) installDockerCore(ctx context.Context, remote string, data []byte) (string, error) {
+	if c.Binary != "" {
 		return "", fmt.Errorf("容器中没有可用的核心，且无法自动安装到自定义路径")
 	}
-	home, err := c.runDocker(ctx, `printf '%s' "$HOME"`, nil)
-	if err != nil {
-		return "", err
-	}
-	remote := strings.Replace(c.corePath(), "$HOME", strings.TrimSpace(home), 1)
 	directory := path.Dir(remote)
 	if _, err := c.runDocker(ctx, "mkdir -p "+QuoteShell(directory), nil); err != nil {
-		return "", err
-	}
-	file, err := os.Open(local)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(file)
-	if err != nil {
 		return "", err
 	}
 	var archive bytes.Buffer
@@ -65,6 +50,38 @@ func (c Connection) dockerClient() (*client.Client, error) {
 		opts = append(opts, client.WithHost(strings.TrimSpace(c.DockerHost)))
 	}
 	return client.NewClientWithOpts(opts...)
+}
+
+// DockerContainer is a running container that can be selected as an environment.
+type DockerContainer struct {
+	ID, Name, Image string
+}
+
+// ListDockerContainers returns running containers from the selected Docker host.
+func ListDockerContainers(ctx context.Context, host string) ([]DockerContainer, error) {
+	c := Connection{Kind: KindDocker, Target: "placeholder", Root: "/", DockerHost: host}
+	cli, err := c.dockerClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cli.Close()
+	items, err := cli.ContainerList(ctx, container.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("读取 Docker 容器列表失败：%w", err)
+	}
+	containers := make([]DockerContainer, 0, len(items))
+	for _, item := range items {
+		name := strings.TrimPrefix(firstContainerName(item.Names), "/")
+		containers = append(containers, DockerContainer{ID: item.ID[:12], Name: name, Image: item.Image})
+	}
+	return containers, nil
+}
+
+func firstContainerName(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
 }
 
 func (c Connection) dockerExec(ctx context.Context, command []string, tty, stdin bool) (*client.Client, string, *dockerAttached, error) {

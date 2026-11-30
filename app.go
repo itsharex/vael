@@ -101,6 +101,11 @@ type app struct {
 	connectionPrompt                 *core.Connection
 	connecting                       bool
 	connectionPort                   string
+	dockerContainers                 []core.DockerContainer
+	dockerContainersHost             string
+	dockerContainersLoading          bool
+	dockerContainersError            string
+	dockerContainersVersion          int
 	reconnectTimer                   *time.Timer
 	reconnectAttempt                 int
 	reconnectOff                     bool
@@ -143,6 +148,7 @@ type app struct {
 	paletteOpen                      bool
 	paletteQuery                     string
 	paletteIndex                     int
+	paletteList                      ui.ListState
 	renameTarget                     string
 	renameValue                      string
 	deleteTarget                     string
@@ -255,6 +261,7 @@ type app struct {
 	pluginStoreLoading               bool
 	pluginStoreErr                   string
 	agentChosen                      string
+	agentSettingsSelected            string
 	agentMenuOpen                    bool
 	agentConn                        *acpConn
 	agentCancel                      context.CancelFunc

@@ -153,6 +153,8 @@ jobs:
           set -euo pipefail
           mkdir -p "resources/linux-${{ matrix.arch }}"
           GOOS=linux GOARCH=${{ matrix.arch }} go build -trimpath -o "resources/linux-${{ matrix.arch }}/vael-core" ./cmd/vael-core
+          mkdir -p core-assets
+          cp "resources/linux-${{ matrix.arch }}/vael-core" "core-assets/vael-core-linux-${{ matrix.arch }}"
           go tool mygo build -platform "linux/${{ matrix.arch }}" -o build
       - uses: actions/upload-artifact@v7
         with:
@@ -163,6 +165,7 @@ jobs:
             build/linux-${{ matrix.arch }}/*.tar.gz
             build/linux-${{ matrix.arch }}/update-linux-${{ matrix.arch }}.json
             build/linux-${{ matrix.arch }}/*.delta
+            core-assets/vael-core-linux-${{ matrix.arch }}
           if-no-files-found: error
 
   publish:

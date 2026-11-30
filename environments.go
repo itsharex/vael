@@ -71,7 +71,7 @@ func (a *app) environmentMenu(c *ui.Context, p palette) {
 			local.Background(p.edge)
 		}
 		local.Children(func() {
-			ui.Icon(c, folderIcon).Size(14, 14).TextColor(p.muted)
+			environmentMark(c, "", 14, p)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				ui.Text(c, "本机环境").FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 				ui.Text(c, "默认环境 · 本机文件与工具").FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
@@ -96,7 +96,7 @@ func (a *app) environmentMenu(c *ui.Context, p palette) {
 				b.Background(p.edge)
 			}
 			b.Children(func() {
-				ui.Icon(c, environmentIcon(profile.Kind)).Size(14, 14).TextColor(p.muted)
+				environmentMark(c, profile.Kind, 14, p)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 					ui.Text(c, profile.Label()).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 					detail := "本地"
@@ -136,18 +136,6 @@ func (a *app) environmentMenuItem(c *ui.Context, p palette, icon *ui.SVG, text s
 	})
 	if b.Clicked() {
 		fn()
-	}
-}
-
-// environmentIcon is the icon of a kind of environment.
-func environmentIcon(kind string) *ui.SVG {
-	switch kind {
-	case "ssh":
-		return globeIcon
-	case "wsl", "docker":
-		return monitorIcon
-	default:
-		return folderIcon
 	}
 }
 
@@ -229,22 +217,25 @@ func (a *app) environmentRow(c *ui.Context, p palette, e workspace.Environment) 
 		b.Background(p.selected)
 	}
 	b.Children(func() {
-		ui.Column(c).FillWidth().Gap(3).Children(func() {
-			// A saved environment is known by its name, a project by its
-			// path, which the line under adds what it is opened in.
-			title := e.Name
-			if title == "" {
-				title = e.Root
-			}
-			detail := "本地"
-			if e.Kind != "" {
-				detail = strings.ToUpper(e.Kind) + " · " + e.Target
-				if e.Name != "" {
-					detail += " · " + e.Root
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			environmentMark(c, e.Kind, 16, p)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				// A saved environment is known by its name, a project by its
+				// path, which the line under adds what it is opened in.
+				title := e.Name
+				if title == "" {
+					title = e.Root
 				}
-			}
-			ui.Text(c, title).FontSize(12).FontWeight(550).TextColor(p.text).SingleLine().Ellipsis("…")
-			ui.Text(c, detail).FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
+				detail := "本地"
+				if e.Kind != "" {
+					detail = strings.ToUpper(e.Kind) + " · " + e.Target
+					if e.Name != "" {
+						detail += " · " + e.Root
+					}
+				}
+				ui.Text(c, title).FontSize(12).FontWeight(550).TextColor(p.text).SingleLine().Ellipsis("…")
+				ui.Text(c, detail).FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
+			})
 		})
 	})
 	if b.Clicked() {

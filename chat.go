@@ -310,15 +310,18 @@ func blankChatState() chatState {
 
 func (a *app) chatClose(i int) {
 	a.ensureChats()
-	if len(a.chatTabs) <= 1 {
-		// Closing the last one leaves a fresh conversation, as the
-		// editor's last tab does.
-		a.chatTabs[0].state = blankChatState()
-		a.chatActivate(0)
+	if i < 0 || i >= len(a.chatTabs) {
 		return
 	}
 	a.chatSave()
 	a.chatTabs = append(a.chatTabs[:i], a.chatTabs[i+1:]...)
+	if len(a.chatTabs) == 0 {
+		a.chatSel = 0
+		a.stopAgent()
+		a.rightPanel = false
+		a.agentPanelActive = false
+		return
+	}
 	if a.chatSel >= len(a.chatTabs) {
 		a.chatSel = len(a.chatTabs) - 1
 	}

@@ -63,7 +63,7 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 		case a.agentHistoryErr != "":
 			ui.Text(c, a.agentHistoryErr).FontSize(10).TextColor(p.danger).Padding(4, 4)
 		case len(a.agentSessions) == 0:
-			ui.Text(c, "这个项目里还没有历史会话。").FontSize(10).TextColor(p.muted).Padding(4, 4)
+			ui.Text(c, "这个项目里还没有由 Vael 创建的历史会话。").FontSize(10).TextColor(p.muted).Padding(4, 4)
 		default:
 			now := time.Now()
 			var pinned []acpSessionInfo
@@ -128,6 +128,9 @@ func (a *app) agentHistoryRow(c *ui.Context, p palette, session acpSessionInfo) 
 		b.Background(p.edge)
 	}
 	b.Children(func() {
+		meta := a.chatMetaOf(session.SessionID)
+		logo := a.agentTabLogo(&chatTab{agent: meta.Agent})
+		ui.Icon(c, logo).Size(13, 13).Shrink(0).TextColor(p.accent)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, title).FontSize(11).TextColor(p.text).SingleLine().Ellipsis("…")
 			ui.Text(c, shortSessionID(session.SessionID)+" · "+sessionWhen(session.UpdatedAt)).
@@ -192,7 +195,7 @@ func (a *app) loadAgentSessions() {
 				return
 			}
 			a.agentSessionsLoaded = true
-			sessions := list.Sessions
+			sessions := a.vaelChatSessions(list.Sessions)
 			sort.SliceStable(sessions, func(i, j int) bool {
 				return sessions[i].UpdatedAt > sessions[j].UpdatedAt
 			})

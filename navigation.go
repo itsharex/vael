@@ -402,6 +402,7 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 			state.Selected = &a.quickSelected
 			state.Key = func(i int) any { return matches[i] }
 			state.Label = func(i int) string { return matches[i] }
+			doubleOpened := false
 			list := ui.List(c, state, len(matches), func(i int) {
 				path := matches[i]
 				b := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 8).Radius(5).Gap(8).Label(path).AlignItems(ui.Center).Justify(ui.Start)
@@ -416,8 +417,16 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 					ui.Text(c, name).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 					ui.Text(c, dir).FontSize(10.5).TextColor(p.muted).Grow(1).SingleLine().Ellipsis("…")
 				})
+				if b.DoubleClicked() {
+					doubleOpened = true
+					a.quickSelected = i
+					a.quickOpen = false
+					a.quickOpenFile(path, parts.line, parts.column, parts.symbol)
+				} else if b.Clicked() {
+					a.quickSelected = i
+				}
 			}).MaxHeight(360)
-			if list.Submitted() && a.quickSelected >= 0 && a.quickSelected < len(matches) {
+			if !doubleOpened && list.Submitted() && a.quickSelected >= 0 && a.quickSelected < len(matches) {
 				a.quickOpen = false
 				a.quickOpenFile(matches[a.quickSelected], parts.line, parts.column, parts.symbol)
 			} else if input.Submitted() && len(matches) > 0 {
@@ -431,11 +440,11 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 				}
 				ui.Text(c, message).FontSize(12).TextColor(p.muted)
 			}
-			count := "↑↓ 选择 · Enter 打开 · Esc 关闭"
+			count := "↑↓ 选择 · Enter 或双击打开 · Esc 关闭"
 			if recent {
 				count = "最近打开 · " + count
 			} else {
-				count = fmt.Sprintf("匹配结果 · %d 个项目文件 · ↑↓ 选择 · Enter 打开 · Esc 关闭", len(a.index.Files))
+				count = fmt.Sprintf("匹配结果 · %d 个项目文件 · ↑↓ 选择 · Enter 或双击打开 · Esc 关闭", len(a.index.Files))
 			}
 			if a.index.Limited {
 				count = "索引已达到 100000 个文件上限 · " + count

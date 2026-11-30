@@ -186,6 +186,7 @@ func (a *app) paletteView(c *ui.Context, p palette) {
 	if a.paletteQuery != a.paletteShown {
 		a.paletteShown = a.paletteQuery
 		a.paletteSelected = 0
+		a.paletteList = ui.ListState{}
 	}
 	if a.paletteSelected >= len(matches) {
 		a.paletteSelected = max(0, len(matches)-1)
@@ -208,12 +209,11 @@ func (a *app) paletteView(c *ui.Context, p palette) {
 				ui.Text(c, "试试命令名称、类别或快捷键").FontSize(10).TextColor(p.muted)
 				return
 			}
-			state := ui.ListState{
-				Selected: &a.paletteSelected,
-				Key:      func(i int) any { return matches[i].title },
-				Label:    func(i int) string { return matches[i].title },
-			}
-			list := ui.List(c, &state, len(matches), func(i int) {
+			state := &a.paletteList
+			state.Selected = &a.paletteSelected
+			state.Key = func(i int) any { return matches[i].title }
+			state.Label = func(i int) string { return matches[i].title }
+			list := ui.List(c, state, len(matches), func(i int) {
 				item := matches[i]
 				category, name := commandParts(item.title)
 				b := ui.ButtonBase(c).FillWidth().Height(42).Padding(4, 8).Radius(5).Label(item.title)
