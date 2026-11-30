@@ -568,6 +568,17 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 func (a *app) agentEditView(c *ui.Context, p palette) {
 	ui.Column(c).FillWidth().Padding(8).Gap(7).Background(p.wash).Radius(6).Children(func() {
 		ui.Text(c, "更改启动命令后，下次启动 Agent 时生效。").FontSize(9.5).TextColor(p.muted)
+		if agent := a.agentByName(a.agentEditName); agent != nil {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, a.agentSVG(*agent)).Size(24, 24).TextColor(p.accent)
+				ui.Text(c, "Agent 图标").FontSize(10.5).TextColor(p.muted).Grow(1)
+				if agent.Icon == "" || strings.HasPrefix(agent.Icon, agentIdenticonPrefix) {
+					if quiet(c, "重新生成", false, p) {
+						a.regenerateAgentIcon(a.agentEditName)
+					}
+				}
+			})
+		}
 		name := ui.TextInput(c, &a.agentEditValueName).FillWidth().Height(28).Padding(2, 6).
 			Placeholder("Agent 名称").Label("Agent 名称")
 		command := ui.TextInput(c, &a.agentEditCommand).FillWidth().Height(28).Padding(2, 6).
@@ -614,6 +625,24 @@ func (a *app) saveAgentEdit() {
 		a.agentChosen = name
 	}
 	a.agentEditName, a.agentEditValueName, a.agentEditCommand = "", "", ""
+	a.saveAgents()
+}
+
+func (a *app) agentByName(name string) *workspace.Agent {
+	for i := range a.agents.Items {
+		if a.agents.Items[i].Name == name {
+			return &a.agents.Items[i]
+		}
+	}
+	return nil
+}
+
+func (a *app) regenerateAgentIcon(name string) {
+	agent := a.agentByName(name)
+	if agent == nil {
+		return
+	}
+	agent.Icon = newAgentIdenticon()
 	a.saveAgents()
 }
 
@@ -786,7 +815,11 @@ func (a *app) addAgentFromForm() {
 		a.message = "请填写 Agent 名称与启动命令。"
 		return
 	}
-	if err := a.agents.Add(workspace.Agent{Name: name, Command: command}); err != nil {
+	if a.agents.Has(name) {
+		a.message = "已有同名 Agent。"
+		return
+	}
+	if err := a.agents.Add(workspace.Agent{Name: name, Command: command, Icon: newAgentIdenticon()}); err != nil {
 		a.report(err)
 		return
 	}

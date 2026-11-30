@@ -335,6 +335,35 @@ func (a *app) openSearchResult(match workspace.SearchMatch) {
 	}
 	a.openFileAt(path, match.Start, match.End)
 }
+
+// quickOpenMatches starts with the files the user opened last, then switches
+// to ranked project matches as soon as they type a query.
+func (a *app) quickOpenMatches(query string) ([]string, bool) {
+	if strings.TrimSpace(query) == "" {
+		known := make(map[string]bool, len(a.index.Files))
+		for _, path := range a.index.Files {
+			known[path] = true
+		}
+		recent := make([]string, 0, len(a.recentFiles))
+		seen := make(map[string]bool, len(a.recentFiles))
+		for _, path := range a.recentFiles {
+			rel, err := a.relativePath(a.root, path)
+			if err != nil || seen[rel] || (len(known) > 0 && !known[rel]) || (len(known) == 0 && !a.indexing) {
+				continue
+			}
+			seen[rel] = true
+			recent = append(recent, rel)
+			if len(recent) == 80 {
+				break
+			}
+		}
+		if len(recent) > 0 {
+			return recent, true
+		}
+	}
+	return workspace.MatchFiles(a.index.Files, query, 80), false
+}
+
 func (a *app) quickOpenView(c *ui.Context, p palette) {
 	if !a.quickOpen {
 		return
@@ -344,7 +373,7 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 		a.symbolQuickOpen(c, p, parts)
 		return
 	}
-	matches := workspace.MatchFiles(a.index.Files, parts.file, 80)
+	matches, recent := a.quickOpenMatches(parts.file)
 	if a.quickQuery != a.quickShown {
 		// New results, new choice: the first match is what Enter opens.
 		a.quickShown = a.quickQuery
@@ -354,10 +383,17 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 		a.quickSelected = max(0, len(matches)-1)
 	}
 	ui.Modal(c, &a.quickOpen, func() {
-		ui.Column(c).Width(620).Padding(16).Gap(10).Children(func() {
-			ui.Text(c, "快速打开文件").FontSize(15).FontWeight(650)
+		ui.Column(c).Width(720).Padding(18).Gap(10).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "快速打开文件").FontSize(15).FontWeight(650).Grow(1)
+				resultCount := fmt.Sprintf("%d / %d", len(matches), len(a.index.Files))
+				if recent {
+					resultCount = fmt.Sprintf("%d 个最近文件", len(matches))
+				}
+				ui.Text(c, resultCount).FontSize(10.5).TextColor(p.muted).FontFeatures("tnum")
+			})
 			input := ui.TextInput(c, &a.quickQuery).FillWidth().
-				Placeholder("文件名或路径，可加 :行号，或 @符号…").Label("快速打开文件名").AutoFocus()
+				Placeholder("搜索文件名或路径 · :行号 · @符号").Label("快速打开文件名").AutoFocus()
 			if a.indexing {
 				ui.Text(c, "正在索引项目…").FontSize(11).TextColor(p.muted)
 			}
@@ -368,14 +404,19 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 			}
 			list := ui.List(c, &state, len(matches), func(i int) {
 				path := matches[i]
-				b := ui.ButtonBase(c).FillWidth().Height(32).Padding(0, 8).Radius(5).Label(path).AlignItems(ui.Start)
+				b := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 8).Radius(5).Gap(8).Label(path).AlignItems(ui.Center).Justify(ui.Start)
 				b.Children(func() {
-					ui.Box(c).Width(24).Children(func() {
+					ui.Box(c).Width(22).Children(func() {
 						a.markView(c, p, a.markFor(path))
 					})
-					ui.Text(c, path).FontSize(12).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+					name, dir := filepath.Base(path), filepath.Dir(path)
+					if dir == "." {
+						dir = "项目根目录"
+					}
+					ui.Text(c, name).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
+					ui.Text(c, dir).FontSize(10.5).TextColor(p.muted).Grow(1).SingleLine().Ellipsis("…")
 				})
-			})
+			}).MaxHeight(360)
 			if list.Submitted() && a.quickSelected >= 0 && a.quickSelected < len(matches) {
 				a.quickOpen = false
 				a.quickOpenFile(matches[a.quickSelected], parts.line, parts.column, parts.symbol)
@@ -384,9 +425,18 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 				a.quickOpenFile(matches[max(0, a.quickSelected)], parts.line, parts.column, parts.symbol)
 			}
 			if len(matches) == 0 && !a.indexing {
-				ui.Text(c, "没有匹配的文件").FontSize(12).TextColor(p.muted)
+				message := "没有匹配的文件"
+				if strings.TrimSpace(parts.file) == "" && len(a.index.Files) == 0 {
+					message = "项目文件正在载入，或此项目没有可打开的文件。"
+				}
+				ui.Text(c, message).FontSize(12).TextColor(p.muted)
 			}
-			count := fmt.Sprintf("%d 个项目文件 · ↑↓ 选择 · Enter 打开 · Esc 关闭", len(a.index.Files))
+			count := "↑↓ 选择 · Enter 打开 · Esc 关闭"
+			if recent {
+				count = "最近打开 · " + count
+			} else {
+				count = fmt.Sprintf("匹配结果 · %d 个项目文件 · ↑↓ 选择 · Enter 打开 · Esc 关闭", len(a.index.Files))
+			}
 			if a.index.Limited {
 				count = "索引已达到 100000 个文件上限 · " + count
 			}

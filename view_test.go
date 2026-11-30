@@ -129,7 +129,7 @@ func TestEnvironmentDialogAndRemotePaths(t *testing.T) {
 	a.root = t.TempDir()
 	tt := ui.NewTester(a.view, 1280, 840)
 	tt.Frame()
-	if err := tt.Click("连接环境"); err != nil {
+	if err := tt.Click("本机环境"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -182,7 +182,7 @@ func TestSavedEnvironmentManager(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 840)
 	tt.Frame()
-	if err := tt.Click("连接环境"); err != nil {
+	if err := tt.Click("本机环境"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

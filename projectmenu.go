@@ -177,12 +177,6 @@ func (a *app) projectMenu(c *ui.Context, p palette) {
 				a.projectRow(c, p, e, false)
 			}
 		}
-		ui.Divider(c)
-		menuRow(c, p, globeIcon, "管理工作环境…", "", func() {
-			a.projectMenuOpen = false
-			a.settingsOpen = true
-			a.settingsSection = settingsEnv
-		})
 	})
 }
 

@@ -96,8 +96,8 @@ func usageRing(percent int) *ui.SVG {
 	return svg
 }
 
-// agentUsageView is the ring of the context window, at the right of a
-// row above the composer: how full it is, and the tokens it holds.
+// agentUsageView is the compact context and token count beside the
+// composer's footer hint.
 func (a *app) agentUsageView(c *ui.Context, p palette) {
 	if a.agentSize <= 0 {
 		return
@@ -108,21 +108,18 @@ func (a *app) agentUsageView(c *ui.Context, p palette) {
 	if a.agentCost > 0 {
 		detail += "\n本次会话费用 " + usageCost(a.agentCost, a.agentCostCurrency)
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Grow(1)
-		b := ui.ButtonBase(c).Height(20).Padding(0, 6).Radius(10).Gap(4).
-			AlignItems(ui.Center).Label(detail)
-		if b.Hovered() {
-			b.Background(p.edge)
+	b := ui.ButtonBase(c).Height(20).Padding(0, 6).Radius(10).Gap(4).
+		AlignItems(ui.Center).Label(detail)
+	if b.Hovered() {
+		b.Background(p.edge)
+	}
+	b.Children(func() {
+		if ring := usageRing(percent); ring != nil {
+			ui.Icon(c, ring).Size(13, 13).TextColor(color)
 		}
-		b.Children(func() {
-			if ring := usageRing(percent); ring != nil {
-				ui.Icon(c, ring).Size(13, 13).TextColor(color)
-			}
-			ui.Textf(c, "%d%%", percent).FontSize(9.5).TextColor(color).FontFeatures("tnum")
-			ui.Textf(c, "%s/%s", tokenCount(a.agentUsed), tokenCount(a.agentSize)).
-				FontSize(9).TextColor(p.muted).FontFeatures("tnum")
-		})
-		b.Tooltip(detail)
+		ui.Textf(c, "%d%%", percent).FontSize(9.5).TextColor(color).FontFeatures("tnum")
+		ui.Textf(c, "%s/%s", tokenCount(a.agentUsed), tokenCount(a.agentSize)).
+			FontSize(9).TextColor(p.muted).FontFeatures("tnum")
 	})
+	b.Tooltip(detail)
 }

@@ -14,6 +14,13 @@ type command struct {
 	run   func()
 }
 
+func commandParts(title string) (string, string) {
+	if category, name, ok := strings.Cut(title, "："); ok {
+		return category, name
+	}
+	return "命令", title
+}
+
 // useCommand counts a command's uses, so that the palette offers what the
 // user runs first.
 func (a *app) useCommand(title string) {
@@ -190,11 +197,15 @@ func (a *app) paletteView(c *ui.Context, p palette) {
 		a.runPaletteCommand(matches, index)
 	}
 	ui.Modal(c, &a.paletteOpen, func() {
-		ui.Column(c).Width(560).Padding(12).Gap(8).Children(func() {
-			ui.TextInput(c, &a.paletteQuery).FillWidth().Placeholder("输入命令名称…").Label("命令面板").AutoFocus()
+		ui.Column(c).Width(640).Padding(16).Gap(8).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "命令面板").FontSize(13).FontWeight(650).Grow(1)
+				ui.Textf(c, "%d 条命令", len(matches)).FontSize(10).TextColor(p.muted)
+			})
+			ui.TextInput(c, &a.paletteQuery).FillWidth().Placeholder("搜索命令、类别或快捷键…").Label("命令面板").AutoFocus()
 			if len(matches) == 0 {
 				ui.Text(c, "没有匹配的命令").FontSize(12).TextColor(p.muted)
-				ui.Text(c, "↑↓ 选择 · Enter 执行 · Esc 关闭").FontSize(10).TextColor(p.muted)
+				ui.Text(c, "试试命令名称、类别或快捷键").FontSize(10).TextColor(p.muted)
 				return
 			}
 			state := ui.ListState{
@@ -204,18 +215,24 @@ func (a *app) paletteView(c *ui.Context, p palette) {
 			}
 			list := ui.List(c, &state, len(matches), func(i int) {
 				item := matches[i]
-				b := ui.ButtonBase(c).FillWidth().Height(38).Padding(4, 8).Radius(5).Label(item.title)
+				category, name := commandParts(item.title)
+				b := ui.ButtonBase(c).FillWidth().Height(42).Padding(4, 8).Radius(5).Label(item.title)
 				b.Children(func() {
 					ui.Column(c).FillWidth().Gap(2).Children(func() {
-						ui.Text(c, item.title).FontSize(12.5).TextColor(p.text).SingleLine().Ellipsis("…")
-						ui.Text(c, item.hint).FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, category).FontSize(9.5).TextColor(p.accent).Width(62).SingleLine().Ellipsis("…")
+							ui.Text(c, name).FontSize(12.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+						})
+						if item.hint != "" {
+							ui.Text(c, item.hint).FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
+						}
 					})
 				})
-			})
+			}).MaxHeight(370)
 			if list.Submitted() {
 				run(a.paletteSelected)
 			}
-			ui.Text(c, "↑↓ 选择 · Enter 执行 · Esc 关闭").FontSize(10).TextColor(p.muted)
+			ui.Textf(c, "↑↓ 选择 · Enter 执行 · Esc 关闭 · %d 条结果", len(matches)).FontSize(10).TextColor(p.muted)
 		})
 	})
 }

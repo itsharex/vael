@@ -29,6 +29,14 @@ func (a *app) agentSVG(entry workspace.Agent) *ui.SVG {
 	if svg, ok := a.agentIcons[key]; ok {
 		return svg
 	}
+	if strings.HasPrefix(key, agentIdenticonPrefix) {
+		svg, err := ui.ParseSVG([]byte(agentIdenticonSVG(strings.TrimPrefix(key, agentIdenticonPrefix))))
+		if err != nil {
+			return nil
+		}
+		a.agentIcons[key] = svg
+		return svg
+	}
 	path := a.agentIconPath(key)
 	if path != "" {
 		if data, err := os.ReadFile(path); err == nil {

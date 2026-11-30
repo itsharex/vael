@@ -149,6 +149,50 @@ func (a *app) checkoutRemote(remote string) {
 	})
 }
 
+// branchRename renames a local branch after asking Git to validate its ref.
+func (a *app) branchRename(old, name string) {
+	name = strings.TrimSpace(name)
+	if a.repo == nil || old == "" {
+		return
+	}
+	if name == "" {
+		a.message = "请输入新分支名称。"
+		return
+	}
+	root := a.repo.Root
+	a.gitAction(func() error {
+		if _, err := a.backend.Git(a.projectCtx, root, "check-ref-format", "refs/heads/"+name); err != nil {
+			return err
+		}
+		_, err := a.backend.Git(a.projectCtx, root, "branch", "-m", old, name)
+		return err
+	})
+}
+
+// deleteBranch removes a local branch only when Git considers it merged.
+func (a *app) deleteBranch(name string) {
+	if a.repo == nil || name == "" || name == a.repo.Branch {
+		return
+	}
+	root := a.repo.Root
+	a.gitAction(func() error {
+		_, err := a.backend.Git(a.projectCtx, root, "branch", "-d", "--", name)
+		return err
+	})
+}
+
+// deleteRemoteBranch removes a branch from its remote after confirmation.
+func (a *app) deleteRemoteBranch(remote, branch string) {
+	if a.repo == nil || remote == "" || branch == "" {
+		return
+	}
+	root := a.repo.Root
+	a.gitAction(func() error {
+		_, err := a.backend.Git(a.projectCtx, root, "push", remote, "--delete", branch)
+		return err
+	})
+}
+
 // createBranch creates a branch and checks it out.
 func (a *app) createBranch(name string) {
 	name = strings.TrimSpace(name)

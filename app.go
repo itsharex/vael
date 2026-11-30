@@ -121,11 +121,13 @@ type app struct {
 	branchLocalOpen                  bool
 	branchRemoteOpen                 bool
 	branchQuery                      string
+	branchActionKey                  string
 	remoteBranches                   []string
 	upstream                         string
 	branchAhead, branchBehind        int
 	recentBranches                   []string
 	branchPrompt                     *branchPrompt
+	branchRenamePrompt               *branchRenamePrompt
 	revisionPrompt                   *revisionPrompt
 	compareOpen                      bool
 	compareQuery                     string

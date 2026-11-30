@@ -149,50 +149,42 @@ func (a *app) menus() {
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
-			item("工作环境与最近项目…", "", func() { a.settingsOpen = true; a.settingsSection = settingsEnv }),
-			item("重新连接当前环境", "", a.reconnect),
-			item("连接工作环境…", "CmdOrCtrl+Shift+O", a.showConnectionPrompt),
-			mygo.Separator(),
 			item("打开文件夹…", "CmdOrCtrl+O", a.chooseProject),
 			item("在新窗口打开文件夹…", "", a.chooseProjectInNewWindow),
 			item("新建窗口", "CmdOrCtrl+Shift+N", a.newWindow),
 			item("新建项目…", "", a.openProjectPrompt),
 			item("克隆仓库…", "", a.openClonePrompt),
+			{Label: "工作环境", Submenu: []*mygo.MenuItem{
+				item("连接工作环境…", "CmdOrCtrl+Shift+O", a.showConnectionPrompt),
+				item("重新连接当前环境", "", a.reconnect),
+				item("工作环境与最近项目…", "", func() { a.settingsOpen = true; a.settingsSection = settingsEnv }),
+			}},
 			mygo.Separator(),
 			item("快速打开文件…", "CmdOrCtrl+P", func() { a.quickQuery = ""; a.quickOpen = true }),
 			item("最近的文件…", "CmdOrCtrl+E", func() { a.recentQuery = ""; a.recentOpen = true }),
 			item("新建文件…", "CmdOrCtrl+N", func() { a.prompt = &namePrompt{} }),
-			item("重命名符号…", "F2", a.renameSymbol),
-			item("重命名当前文件…", "", a.renameActiveFile),
 			item("保存", "CmdOrCtrl+S", a.save),
 			mygo.Separator(),
 			item("下一个标签页", "CmdOrCtrl+Shift+]", a.nextTab),
 			item("上一个标签页", "CmdOrCtrl+Shift+[", a.prevTab),
-			item("关闭标签页", "CmdOrCtrl+W", func() { a.closeTab(a.activeIndex()) }),
-			item("关闭其他标签页", "", func() { a.closeOtherTabs(a.activeIndex()) }),
-			item("关闭右侧标签页", "", func() { a.closeTabsToRight(a.activeIndex()) }),
-			item("关闭已保存的标签页", "", a.closeSavedTabs),
-			item("关闭全部标签页", "", a.closeAllTabs),
+			{Label: "关闭标签页", Submenu: []*mygo.MenuItem{
+				item("关闭当前标签页", "CmdOrCtrl+W", func() { a.closeTab(a.activeIndex()) }),
+				item("关闭其他标签页", "", func() { a.closeOtherTabs(a.activeIndex()) }),
+				item("关闭右侧标签页", "", func() { a.closeTabsToRight(a.activeIndex()) }),
+				item("关闭已保存的标签页", "", a.closeSavedTabs),
+				item("关闭全部标签页", "", a.closeAllTabs),
+			}},
 		}},
 		{Role: mygo.RoleEditMenu},
-		{Label: "命令", Submenu: []*mygo.MenuItem{
+		{Label: "代码", Submenu: []*mygo.MenuItem{
 			item("命令面板…", "CmdOrCtrl+Shift+P", func() { a.paletteOpen = true }),
 			mygo.Separator(),
-			item("重新加载当前文件", "", func() {
-				if f := a.active(); f != nil {
-					a.reloadFile(f)
-				}
-			}),
 			item("代码操作（快速修复）…", "CmdOrCtrl+.", a.quickFixes),
 			item("查找引用…", "Shift+F12", a.findReferences),
-			item("复制所选行的链接", "", a.copyLink),
+			item("重命名符号…", "F2", a.renameSymbol),
 			item("格式化文件", "CmdOrCtrl+Shift+I", a.lspFormat),
 			mygo.Separator(),
-			item("语言服务器设置…", "", func() {
-				a.settingsOpen = true
-				a.settingsSection = settingsLSP
-			}),
-			item("检查更新…", "", a.showUpdates),
+			item("复制所选行的链接", "", a.copyLink),
 		}},
 		{Label: "调试", Submenu: []*mygo.MenuItem{
 			item("开始或继续", "F5", a.debugContinue),
@@ -206,65 +198,77 @@ func (a *app) menus() {
 			item("单步进入", "F11", func() { a.debugStep("stepIn") }),
 			item("单步跳出", "Shift+F11", func() { a.debugStep("stepOut") }),
 			item("切换断点", "F9", a.debugToggleHere),
+			mygo.Separator(),
 			item("调试面板", "", func() { a.showBottom = true; a.bottomTab = "debug" }),
-			item("安装调试工具…", "", func() { a.showBottom = true; a.bottomTab = "debug"; a.debugInstallOpen = true }),
-			item("生成 launch.json…", "", a.dapWriteLaunchJSON),
+			{Label: "调试配置", Submenu: []*mygo.MenuItem{
+				item("安装调试工具…", "", func() { a.showBottom = true; a.bottomTab = "debug"; a.debugInstallOpen = true }),
+				item("生成 launch.json…", "", a.dapWriteLaunchJSON),
+			}},
 		}},
 		{Label: "视图", Submenu: []*mygo.MenuItem{
-			item("项目全文搜索", "CmdOrCtrl+Shift+F", func() { a.sidebar = true; a.section = "search" }),
-			item("显示/隐藏侧栏", "CmdOrCtrl+B", func() { a.sidebar = !a.sidebar }),
-			mygo.Separator(),
-			item("显示/隐藏终端", "Ctrl+`", func() {
-				if a.showBottom && a.bottomTab == "terminal" {
-					a.showBottom = false
-				} else {
-					a.showTerminal()
-				}
-			}),
-			item("转到文件中的符号…", "CmdOrCtrl+R", func() { a.quickQuery = "@"; a.quickOpen = true }),
-			item("转到工作区符号…", "CmdOrCtrl+Shift+R", a.workspaceSymbolsCommand),
-			item("后退", backAccelerator(), a.goBack),
-			item("前进", forwardAccelerator(), a.goForward),
-			item("预览 Markdown", "CmdOrCtrl+Shift+V", a.toggleMarkdownAnywhere),
-			item("显示字节", "", a.toggleBytesView),
-			item("下一个相关文件", "", func() { a.nextCounterpart(1) }),
-			item("上一个相关文件", "", func() { a.nextCounterpart(-1) }),
-			item("移动到另一栏", "", a.moveTabToNextPane),
-			mygo.Separator(),
-			{Label: "按位置切换标签页", Submenu: []*mygo.MenuItem{
-				item("第 1 个标签页", "CmdOrCtrl+1", func() { a.focusTabNumber(1) }),
-				item("第 2 个标签页", "CmdOrCtrl+2", func() { a.focusTabNumber(2) }),
-				item("第 3 个标签页", "CmdOrCtrl+3", func() { a.focusTabNumber(3) }),
-				item("第 4 个标签页", "CmdOrCtrl+4", func() { a.focusTabNumber(4) }),
-				item("第 5 个标签页", "CmdOrCtrl+5", func() { a.focusTabNumber(5) }),
-				item("第 6 个标签页", "CmdOrCtrl+6", func() { a.focusTabNumber(6) }),
-				item("第 7 个标签页", "CmdOrCtrl+7", func() { a.focusTabNumber(7) }),
-				item("第 8 个标签页", "CmdOrCtrl+8", func() { a.focusTabNumber(8) }),
-				item("最后一个标签页", "CmdOrCtrl+9", func() { a.focusTabNumber(9) }),
+			{Label: "面板", Submenu: []*mygo.MenuItem{
+				item("显示/隐藏侧栏", "CmdOrCtrl+B", func() { a.sidebar = !a.sidebar }),
+				item("项目全文搜索", "CmdOrCtrl+Shift+F", func() { a.sidebar = true; a.section = "search" }),
+				item("显示/隐藏终端", "Ctrl+`", func() {
+					if a.showBottom && a.bottomTab == "terminal" {
+						a.showBottom = false
+					} else {
+						a.showTerminal()
+					}
+				}),
+				item("新建终端", "Ctrl+Shift+`", a.newTerminal),
+				item("显示/隐藏右侧面板", "", func() { a.rightPanel = !a.rightPanel }),
+				item("Agent 面板", "", func() { a.rightSection = "agent"; a.rightPanel = true }),
+				item("大纲面板", "", func() { a.rightSection = "outline"; a.rightPanel = true }),
 			}},
-			item("下一个函数／方法", declarationAccelerator(1), func() { a.nextDeclaration(1) }),
-			item("上一个函数／方法", declarationAccelerator(-1), func() { a.nextDeclaration(-1) }),
-			item("下一个问题", "F8", func() { a.nextProblem(1) }),
-			item("上一个问题", "Shift+F8", func() { a.nextProblem(-1) }),
-			item("拆分编辑器", "CmdOrCtrl+\\", a.splitEditor),
-			item("转到行…", "CmdOrCtrl+G", func() {
-				if f := a.active(); f != nil && f.state != nil {
-					f.state.Run(editor.GoToLine)
-				}
-			}),
-			item("查找与替换", "CmdOrCtrl+F", func() {
-				if f := a.active(); f != nil && f.state != nil {
-					f.state.Run(editorFind)
-				}
-			}),
-			item("切换明暗主题", "CmdOrCtrl+Shift+L", a.toggleDark),
-			item("专注模式", "CmdOrCtrl+Shift+F12", func() { a.zen = !a.zen }),
-			item("自动换行", "Alt+Z", func() { a.wrap = !a.wrap }),
-			item("缩略图", "", func() { a.minimap = !a.minimap }),
-			mygo.Separator(),
-			item("放大", "CmdOrCtrl+=", func() { a.zoom(1) }),
-			item("缩小", "CmdOrCtrl+-", func() { a.zoom(-1) }),
-			item("重置缩放", "CmdOrCtrl+0", a.zoomReset),
+			{Label: "导航", Submenu: []*mygo.MenuItem{
+				item("转到文件中的符号…", "CmdOrCtrl+R", func() { a.quickQuery = "@"; a.quickOpen = true }),
+				item("转到工作区符号…", "CmdOrCtrl+Shift+R", a.workspaceSymbolsCommand),
+				item("转到行…", "CmdOrCtrl+G", func() {
+					if f := a.active(); f != nil && f.state != nil {
+						f.state.Run(editor.GoToLine)
+					}
+				}),
+				item("后退", backAccelerator(), a.goBack),
+				item("前进", forwardAccelerator(), a.goForward),
+				item("下一个函数／方法", declarationAccelerator(1), func() { a.nextDeclaration(1) }),
+				item("上一个函数／方法", declarationAccelerator(-1), func() { a.nextDeclaration(-1) }),
+				item("下一个问题", "F8", func() { a.nextProblem(1) }),
+				item("上一个问题", "Shift+F8", func() { a.nextProblem(-1) }),
+				item("下一个相关文件", "", func() { a.nextCounterpart(1) }),
+				item("上一个相关文件", "", func() { a.nextCounterpart(-1) }),
+				{Label: "按位置切换标签页", Submenu: []*mygo.MenuItem{
+					item("第 1 个标签页", "CmdOrCtrl+1", func() { a.focusTabNumber(1) }),
+					item("第 2 个标签页", "CmdOrCtrl+2", func() { a.focusTabNumber(2) }),
+					item("第 3 个标签页", "CmdOrCtrl+3", func() { a.focusTabNumber(3) }),
+					item("第 4 个标签页", "CmdOrCtrl+4", func() { a.focusTabNumber(4) }),
+					item("第 5 个标签页", "CmdOrCtrl+5", func() { a.focusTabNumber(5) }),
+					item("第 6 个标签页", "CmdOrCtrl+6", func() { a.focusTabNumber(6) }),
+					item("第 7 个标签页", "CmdOrCtrl+7", func() { a.focusTabNumber(7) }),
+					item("第 8 个标签页", "CmdOrCtrl+8", func() { a.focusTabNumber(8) }),
+					item("最后一个标签页", "CmdOrCtrl+9", func() { a.focusTabNumber(9) }),
+				}},
+			}},
+			{Label: "编辑器", Submenu: []*mygo.MenuItem{
+				item("拆分编辑器", "CmdOrCtrl+\\", a.splitEditor),
+				item("移动到另一栏", "", a.moveTabToNextPane),
+				item("查找与替换", "CmdOrCtrl+F", func() {
+					if f := a.active(); f != nil && f.state != nil {
+						f.state.Run(editorFind)
+					}
+				}),
+				mygo.Separator(),
+				item("预览 Markdown", "CmdOrCtrl+Shift+V", a.toggleMarkdownAnywhere),
+				item("显示字节", "", a.toggleBytesView),
+				item("自动换行", "Alt+Z", func() { a.wrap = !a.wrap }),
+				item("缩略图", "", func() { a.minimap = !a.minimap }),
+				item("专注模式", "CmdOrCtrl+Shift+F12", func() { a.zen = !a.zen }),
+			}},
+			{Label: "缩放", Submenu: []*mygo.MenuItem{
+				item("放大", "CmdOrCtrl+=", func() { a.zoom(1) }),
+				item("缩小", "CmdOrCtrl+-", func() { a.zoom(-1) }),
+				item("重置缩放", "CmdOrCtrl+0", a.zoomReset),
+			}},
 		}},
 		{Label: "Git", Submenu: []*mygo.MenuItem{
 			item("切换分支…", "CmdOrCtrl+Shift+B", func() {
@@ -291,7 +295,9 @@ func (a *app) menus() {
 				}
 			}),
 		}},
-		{Label: "终端", Submenu: []*mygo.MenuItem{item("新建终端", "Ctrl+Shift+`", a.newTerminal)}},
+		{Label: "帮助", Submenu: []*mygo.MenuItem{
+			item("检查更新…", "", a.showUpdates),
+		}},
 	})
 	mygo.App.SetMenu(menu)
 	a.win.SetMenu(menu)

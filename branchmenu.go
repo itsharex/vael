@@ -9,6 +9,8 @@ import (
 // branchPrompt is the dialog that creates a branch.
 type branchPrompt struct{ name string }
 
+type branchRenamePrompt struct{ old, name string }
+
 // revisionPrompt is the dialog that checks out a tag or a revision.
 type revisionPrompt struct{ revision string }
 
@@ -130,53 +132,170 @@ func (a *app) branchSection(c *ui.Context, p palette, label string, open *bool, 
 // branchRow is a branch of the switcher: the one that is checked out has
 // a star, and its upstream with how far it is ahead and behind.
 func (a *app) branchRow(c *ui.Context, p palette, name string, current bool) {
-	b := ui.ButtonBase(c).FillWidth().Height(24).Padding(0, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label(name)
-	if current {
-		b.Background(p.selected)
-	} else if b.Hovered() {
-		b.Background(p.edge)
-	}
-	b.Children(func() {
+	ui.Row(c).FillWidth().Height(26).Gap(2).Children(func() {
+		b := ui.ButtonBase(c).Grow(1).FillHeight().Padding(0, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label(name)
 		if current {
-			ui.Icon(c, starIcon).Size(12, 12).TextColor(p.warn)
-		} else {
-			ui.Box(c).Width(12)
+			b.Background(p.selected)
+		} else if b.Hovered() {
+			b.Background(p.edge)
 		}
-		ui.Text(c, name).FontSize(11.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
-		if current {
-			if a.upstream != "" {
-				ui.Text(c, a.upstream).FontSize(9.5).TextColor(p.muted).SingleLine().Ellipsis("…")
+		b.Children(func() {
+			if current {
+				ui.Icon(c, starIcon).Size(12, 12).TextColor(p.warn)
+			} else {
+				ui.Box(c).Width(12)
 			}
-			if a.branchAhead > 0 {
-				ui.Textf(c, "↑%d", a.branchAhead).FontSize(9.5).TextColor(p.success).FontFeatures("tnum")
+			ui.Text(c, name).FontSize(11.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+			if current {
+				if a.upstream != "" {
+					ui.Text(c, a.upstream).FontSize(9.5).TextColor(p.muted).SingleLine().Ellipsis("…")
+				}
+				if a.branchAhead > 0 {
+					ui.Textf(c, "↑%d", a.branchAhead).FontSize(9.5).TextColor(p.success).FontFeatures("tnum")
+				}
+				if a.branchBehind > 0 {
+					ui.Textf(c, "↓%d", a.branchBehind).FontSize(9.5).TextColor(p.warn).FontFeatures("tnum")
+				}
 			}
-			if a.branchBehind > 0 {
-				ui.Textf(c, "↓%d", a.branchBehind).FontSize(9.5).TextColor(p.warn).FontFeatures("tnum")
+		})
+		if b.Clicked() {
+			a.branchMenuOpen = false
+			if !current {
+				a.switchBranch(name)
 			}
 		}
+		a.branchActionsButton(c, p, name, false, current)
 	})
-	if b.Clicked() {
-		a.branchMenuOpen = false
-		if !current {
-			a.switchBranch(name)
-		}
-	}
 }
 
 // remoteBranchRow is a branch of a remote. Choosing it checks out a local
 // branch that tracks it.
 func (a *app) remoteBranchRow(c *ui.Context, p palette, name string) {
-	b := ui.ButtonBase(c).FillWidth().Height(24).Padding(0, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label(name)
-	if b.Hovered() {
+	ui.Row(c).FillWidth().Height(26).Gap(2).Children(func() {
+		b := ui.ButtonBase(c).Grow(1).FillHeight().Padding(0, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label(name)
+		if b.Hovered() {
+			b.Background(p.edge)
+		}
+		b.Children(func() {
+			ui.Box(c).Width(12)
+			ui.Text(c, name).FontSize(12).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+		})
+		if b.Clicked() {
+			a.branchMenuOpen = false
+			a.checkoutRemote(name)
+		}
+		a.branchActionsButton(c, p, name, true, false)
+	})
+}
+
+var branchActionsIcon = lineIcon(`<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`)
+
+// branchActionsButton opens operations for one branch, keeping local branch
+// edits separate from actions on a remote-tracking branch.
+func (a *app) branchActionsButton(c *ui.Context, p palette, name string, remote, current bool) {
+	kind, title := "local", "本地分支更多操作"
+	if remote {
+		kind, title = "remote", "远程分支更多操作"
+	}
+	key := kind + ":" + name
+	open := a.branchActionKey == key
+	b := ui.ButtonBase(c).Size(22, 22).Radius(4).Center().Label(title)
+	if b.Hovered() || open {
 		b.Background(p.edge)
 	}
-	b.Children(func() {
-		ui.Box(c).Width(12)
-		ui.Text(c, name).FontSize(12).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
-	})
+	b.Children(func() { ui.Icon(c, branchActionsIcon).Size(13, 13).TextColor(p.muted) })
 	if b.Clicked() {
-		a.branchMenuOpen = false
-		a.checkoutRemote(name)
+		a.branchActionKey = key
+		open = true
+	}
+	popup := ui.Popover(c, b, &open, func() {
+		ui.Column(c).Width(190).Padding(4).Gap(1).Children(func() {
+			if remote {
+				menuRow(c, p, branchIcon, "检出为本地分支", "", func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.checkoutRemote(name)
+				})
+				remoteName, branchName := remoteBranchParts(name)
+				menuRow(c, p, downloadIcon, "获取远程更新", remoteName, func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.gitRemote("fetch", "--prune", remoteName)
+				})
+				ui.Divider(c)
+				menuRow(c, p, trashIcon, "删除远程分支…", "", func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.confirm = &confirmation{
+						title:   "删除远程分支“" + name + "”？",
+						message: "此操作会从远程仓库永久删除该分支。",
+						action:  func() { a.deleteRemoteBranch(remoteName, branchName) },
+					}
+				})
+				return
+			}
+			if !current {
+				menuRow(c, p, branchIcon, "切换到此分支", "", func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.switchBranch(name)
+				})
+			}
+			menuRow(c, p, pencilIcon, "重命名本地分支…", "", func() {
+				a.branchActionKey, a.branchMenuOpen = "", false
+				a.branchRenamePrompt = &branchRenamePrompt{old: name, name: name}
+			})
+			if !current {
+				ui.Divider(c)
+				menuRow(c, p, trashIcon, "删除本地分支…", "", func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.confirm = &confirmation{
+						title:   "删除本地分支“" + name + "”？",
+						message: "Git 只会删除已合并的分支；未合并的分支会保留。",
+						action:  func() { a.deleteBranch(name) },
+					}
+				})
+			}
+		})
+	})
+	if popup.Valid() && popup.Dismissed() && a.branchActionKey == key {
+		a.branchActionKey = ""
+	}
+	if popup.Valid() {
+		popup.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd)
+	}
+}
+
+func remoteBranchParts(name string) (string, string) {
+	remote, branch, ok := strings.Cut(name, "/")
+	if !ok {
+		return name, ""
+	}
+	return remote, branch
+}
+
+func (a *app) branchRenamePromptView(c *ui.Context, p palette) {
+	if a.branchRenamePrompt == nil {
+		return
+	}
+	prompt := a.branchRenamePrompt
+	open := true
+	ui.Modal(c, &open, func() {
+		ui.Column(c).Width(420).Padding(22).Gap(14).Children(func() {
+			ui.Text(c, "重命名本地分支").FontSize(17).FontWeight(650)
+			ui.Text(c, prompt.old).FontSize(11).TextColor(p.muted)
+			input := ui.TextInput(c, &prompt.name).FillWidth().Placeholder("新分支名称").Label("新分支名称").AutoFocus()
+			submitted := input.Submitted()
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Spacer(c)
+				if ui.Button(c, "取消").Clicked() {
+					open = false
+				}
+				if ui.PrimaryButton(c, "重命名").Clicked() || submitted {
+					open = false
+					a.branchRename(prompt.old, prompt.name)
+				}
+			})
+		})
+	})
+	if !open {
+		a.branchRenamePrompt = nil
 	}
 }
 

@@ -310,9 +310,9 @@ func (a *app) chooseAgentCandidate(candidate agentCandidate) {
 	}
 }
 
-// agentCompletion is the strip of candidates above the composer. It is
-// compact, and only there while a word is being typed.
-func (a *app) agentCompletion(c *ui.Context, p palette) {
+// agentCompletion is the popup of candidates above the composer input. It
+// appears while a slash command or file reference is being typed.
+func (a *app) agentCompletion(c *ui.Context, p palette, input ui.Element) {
 	if !a.agentMentionOpen {
 		return
 	}
@@ -320,32 +320,40 @@ func (a *app) agentCompletion(c *ui.Context, p palette) {
 	if len(candidates) == 0 {
 		return
 	}
-	ui.Scroll(c).FillWidth().MaxHeight(150).Background(p.wash).Children(func() {
-		ui.Column(c).FillWidth().Gap(1).Children(func() {
-			for _, candidate := range candidates {
-				candidate := candidate
-				icon, color := fileIcon, p.muted
-				if candidate.command {
-					icon, color = taskIcon, p.accent
-				} else if candidate.ref != nil && candidate.ref.Kind == "dir" {
-					icon, color = folderIcon, p.accent
+	popup := ui.Popover(c, input, &a.agentMentionOpen, func() {
+		ui.Scroll(c).FillWidth().MaxHeight(150).Background(p.wash).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				for _, candidate := range candidates {
+					candidate := candidate
+					icon, color := fileIcon, p.muted
+					if candidate.command {
+						icon, color = taskIcon, p.accent
+					} else if candidate.ref != nil && candidate.ref.Kind == "dir" {
+						icon, color = folderIcon, p.accent
+					}
+					row := ui.ButtonBase(c).FillWidth().Height(24).Padding(0, 8).Gap(7).Radius(4).
+						AlignItems(ui.Center).Label("插入 " + candidate.label)
+					if row.Hovered() {
+						row.Background(p.edge)
+					}
+					row.Children(func() {
+						ui.Icon(c, icon).Size(12, 12).TextColor(color)
+						ui.Text(c, candidate.label).FontSize(11).TextColor(p.text).Grow(1).
+							MinWidth(0).SingleLine().Ellipsis("…")
+					})
+					if row.Clicked() {
+						a.chooseAgentCandidate(candidate)
+					}
 				}
-				row := ui.ButtonBase(c).FillWidth().Height(24).Padding(0, 8).Gap(7).Radius(4).
-					AlignItems(ui.Center).Label("插入 " + candidate.label)
-				if row.Hovered() {
-					row.Background(p.edge)
-				}
-				row.Children(func() {
-					ui.Icon(c, icon).Size(12, 12).TextColor(color)
-					ui.Text(c, candidate.label).FontSize(11).TextColor(p.text).Grow(1).
-						MinWidth(0).SingleLine().Ellipsis("…")
-				})
-				if row.Clicked() {
-					a.chooseAgentCandidate(candidate)
-				}
-			}
+			})
 		})
 	})
+	if popup.Valid() {
+		popup.AttachTo(input, ui.AnchorTopStart, ui.AnchorBottomStart)
+		if popup.Dismissed() {
+			a.agentMentionDismissed = string(a.agentMentionKind) + a.agentMentionQuery
+		}
+	}
 }
 
 // agentRefChips are the files and the selected text riding with the next

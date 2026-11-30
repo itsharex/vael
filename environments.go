@@ -54,8 +54,32 @@ func (a *app) openEnvironment(e workspace.Environment) {
 // saved environments, and the ways to make a new one.
 func (a *app) environmentMenu(c *ui.Context, p palette) {
 	ui.Column(c).Width(300).Padding(6).Gap(2).Children(func() {
-		if len(a.environments.Profiles) == 0 {
-			ui.Text(c, "还没有保存的环境").FontSize(11).TextColor(p.muted).Padding(6, 8)
+		localCurrent := a.connection == nil
+		local := ui.ButtonBase(c).FillWidth().Height(38).Padding(0, 8).Gap(8).Radius(5).
+			AlignItems(ui.Center).Label("本机环境")
+		if localCurrent {
+			local.Background(p.selected)
+		} else if local.Hovered() {
+			local.Background(p.edge)
+		}
+		local.Children(func() {
+			ui.Icon(c, folderIcon).Size(14, 14).TextColor(p.muted)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Text(c, "本机环境").FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
+				ui.Text(c, "默认环境 · 本机文件与工具").FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
+			})
+			if localCurrent {
+				ui.Icon(c, checkIcon).Size(13, 13).TextColor(p.accent)
+			}
+		})
+		if local.Clicked() {
+			a.envMenuOpen = false
+			if !localCurrent {
+				a.chooseProject()
+			}
+		}
+		if len(a.environments.Profiles) > 0 {
+			ui.Divider(c).Margin(4, 0)
 		}
 		for _, profile := range a.environments.Profiles {
 			profile := profile
@@ -79,9 +103,7 @@ func (a *app) environmentMenu(c *ui.Context, p palette) {
 				a.openEnvironment(profile)
 			}
 		}
-		if len(a.environments.Profiles) > 0 {
-			ui.Divider(c).Margin(4, 0)
-		}
+		ui.Divider(c).Margin(4, 0)
 		a.environmentMenuItem(c, p, plusIcon, "连接新环境…", func() {
 			a.envMenuOpen = false
 			a.showConnectionPrompt()

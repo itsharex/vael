@@ -190,15 +190,17 @@ func (a *app) startAgent() {
 	}()
 }
 
-// ensureAgentStarted starts the agent chosen last, when its panel opens:
-// the conversation is ready without a second click.
+// ensureAgentStarted starts the selected agent, or the configured default
+// and then the first available agent, when the panel opens.
 func (a *app) ensureAgentStarted() {
 	if a.agentConn != nil || a.agentStarting {
 		return
 	}
-	if a.agents.Chosen(a.agentChosen) == nil {
+	chosen := a.agents.Chosen(a.agentChosen)
+	if chosen == nil {
 		return
 	}
+	a.agentChosen = chosen.Name
 	a.startAgent()
 }
 
@@ -1623,18 +1625,20 @@ func (a *app) agentScrollButton(c *ui.Context, p palette) {
 	if a.agentScroll.MaxY <= 0 || a.agentScroll.Y >= a.agentScroll.MaxY-24 {
 		return
 	}
-	b := ui.ButtonBase(c).Absolute().Right(14).Bottom(10).Size(28, 28).Radius(14).
-		Center().Label("回到底部").Background(p.card).Border(1, p.edge)
-	if b.Hovered() {
-		b.Background(p.edge)
-	}
-	b.Children(func() {
-		ui.Icon(c, arrowDownIcon).Size(13, 13).TextColor(p.text)
+	ui.Row(c).Absolute().Left(0).Right(0).Bottom(10).Height(28).Justify(ui.Center).Children(func() {
+		b := ui.ButtonBase(c).Size(28, 28).Radius(14).
+			Center().Label("回到底部").Background(p.card).Border(1, p.edge)
+		if b.Hovered() {
+			b.Background(p.edge)
+		}
+		b.Children(func() {
+			ui.Icon(c, arrowDownIcon).Size(13, 13).TextColor(p.text)
+		})
+		b.Tooltip("回到底部")
+		if b.Clicked() {
+			a.agentScroll.ScrollTo(a.agentScroll.X, math.MaxFloat32, ui.Smooth)
+		}
 	})
-	b.Tooltip("回到底部")
-	if b.Clicked() {
-		a.agentScroll.ScrollTo(a.agentScroll.X, math.MaxFloat32, ui.Smooth)
-	}
 }
 
 // agentBusyView says what the agent is doing, after the last line.
@@ -1805,7 +1809,6 @@ func (a *app) agentComposer(c *ui.Context, p palette) {
 		if len(a.agentConfig) > 0 || len(a.agentModes) > 0 {
 			a.agentConfigBar(c, p)
 		}
-		a.agentUsageView(c, p)
 		a.agentQueueChips(c, p)
 		a.agentRefChips(c, p)
 		// The box sits in a box of its own, so that the button can float
@@ -1858,7 +1861,7 @@ func (a *app) agentComposer(c *ui.Context, p palette) {
 			a.agentCaretPending = -1
 		}
 		a.updateAgentToken()
-		a.agentCompletion(c, p)
+		a.agentCompletion(c, p, input)
 		hint := "Enter 发送 · Shift+Enter 换行 · @ 引用文件 · / 命令 · 粘贴图片"
 		if a.agentConn == nil {
 			hint = "先启动 Agent 才能发送"
@@ -1868,7 +1871,10 @@ func (a *app) agentComposer(c *ui.Context, p palette) {
 				hint = "正在工作… 队列里的消息在完成后依次发送"
 			}
 		}
-		ui.Text(c, hint).FontSize(9.5).TextColor(p.muted).SingleLine().Ellipsis("…")
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, hint).FontSize(9.5).TextColor(p.muted).Grow(1).SingleLine().Ellipsis("…")
+			a.agentUsageView(c, p)
+		})
 	})
 }
 

@@ -142,6 +142,16 @@ func (a *app) activityView(c *ui.Context, p palette) {
 			a.lspMenuOpen = !a.lspMenuOpen
 		}
 		ui.Popover(c, lsp, &a.lspMenuOpen, func() { a.lspMenu(c, p) })
+		if iconButton(c, gearIcon, "设置", false, p) {
+			a.settingsOpen = true
+		}
+		themeTip, themeIcon := "切换到深色", moonIcon
+		if a.dark {
+			themeTip, themeIcon = "切换到浅色", sunIcon
+		}
+		if iconButton(c, themeIcon, themeTip, false, p) {
+			a.toggleDark()
+		}
 	})
 }
 
@@ -187,6 +197,9 @@ func (a *app) rightBar(c *ui.Context, p palette) {
 				}
 				a.rightSection = item.ID
 				a.rightPanel = true
+				if item.ID == "agent" {
+					a.ensureAgentStarted()
+				}
 			})
 		}
 	})
@@ -496,7 +509,7 @@ func (a *app) view(c *ui.Context) {
 			ui.Text(c, "/").FontSize(12).TextColor(p.muted).DragWindow()
 			// The environment comes before the project: the project is
 			// opened in the environment the editor runs in.
-			envName, envIcon := "连接环境", globeIcon
+			envName, envIcon := "本机环境", folderIcon
 			if a.connection != nil {
 				envName = a.connection.Target
 				if envName == "" {
@@ -564,9 +577,6 @@ func (a *app) view(c *ui.Context) {
 				a.quickQuery = ""
 				a.quickOpen = true
 			}
-			if iconButton(c, folderIcon, "打开项目", false, p) {
-				a.chooseProject()
-			}
 			if iconButton(c, sidebarIcon, "显示/隐藏侧栏", a.sidebar, p) {
 				a.sidebar = !a.sidebar
 			}
@@ -575,17 +585,6 @@ func (a *app) view(c *ui.Context) {
 			}
 			if iconButton(c, rightPanelIcon, "显示/隐藏结构面板", a.rightPanel, p) {
 				a.rightPanel = !a.rightPanel
-			}
-			if iconButton(c, gearIcon, "设置", false, p) {
-				a.settingsOpen = true
-			}
-			themeTip := "切换到深色"
-			themeIcon := moonIcon
-			if a.dark {
-				themeTip, themeIcon = "切换到浅色", sunIcon
-			}
-			if iconButton(c, themeIcon, themeTip, false, p) {
-				a.toggleDark()
 			}
 			if !mac {
 				ui.Box(c).Width(2)
@@ -707,6 +706,7 @@ func (a *app) view(c *ui.Context) {
 	a.projectPromptView(c, p)
 	a.clonePromptView(c, p)
 	a.branchPromptView(c, p)
+	a.branchRenamePromptView(c, p)
 	a.revisionPromptView(c, p)
 	a.compareView(c, p)
 	a.settingsView(c, p)
