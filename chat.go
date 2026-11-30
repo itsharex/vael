@@ -16,6 +16,7 @@ import (
 type chatTab struct {
 	id      string
 	title   string
+	agent   string
 	updated string
 	// titled says the title is the session's own, from the agent or from
 	// the user's rename; the panel then leaves it alone.
@@ -71,7 +72,7 @@ func (a *app) ensureChats() {
 		}
 		return
 	}
-	tab := &chatTab{id: a.nextChatID(), title: "新对话",
+	tab := &chatTab{id: a.nextChatID(), title: "新对话", agent: a.chosenAgentName(),
 		updated: time.Now().Format(time.RFC3339), state: a.chatState()}
 	a.chatTabs = []*chatTab{tab}
 	a.chatSel = 0
@@ -129,6 +130,9 @@ func (a *app) chatActive() *chatTab {
 
 func (a *app) chatSave() {
 	tab := a.chatActive()
+	if tab.agent == "" {
+		tab.agent = a.chosenAgentName()
+	}
 	tab.state = a.chatState()
 	a.chatSyncTitle()
 }
@@ -202,7 +206,7 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 					b.Background(p.edge)
 				}
 				b.Children(func() {
-					ui.Icon(c, a.agentLogo()).Size(11, 11).Shrink(0).TextColor(p.accent)
+					ui.Icon(c, a.agentTabLogo(tab)).Size(11, 11).Shrink(0).TextColor(p.accent)
 					if tab.subagent {
 						ui.Icon(c, branchIcon).Size(9, 9).Shrink(0).TextColor(p.warn)
 					}
@@ -255,7 +259,7 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 func (a *app) chatNew() {
 	a.ensureChats()
 	a.chatSave()
-	tab := &chatTab{id: a.nextChatID(), title: "新对话", updated: time.Now().Format(time.RFC3339)}
+	tab := &chatTab{id: a.nextChatID(), title: "新对话", agent: a.chosenAgentName(), updated: time.Now().Format(time.RFC3339)}
 	tab.state = blankChatState()
 	a.chatTabs = append(a.chatTabs, tab)
 	a.chatActivate(len(a.chatTabs) - 1)

@@ -116,6 +116,7 @@ type app struct {
 	settingsOpen                     bool
 	projectMenuOpen                  bool
 	projectPrompt                    *projectPrompt
+	projectOpenPrompt                *projectOpenPrompt
 	clonePrompt                      *clonePrompt
 	branchMenuOpen                   bool
 	branchLocalOpen                  bool
@@ -161,6 +162,8 @@ type app struct {
 	quickQuery                       string
 	quickShown                       string
 	quickSelected                    int
+	quickFileList                    ui.ListState
+	quickSymbolList                  ui.ListState
 	paletteSelected                  int
 	paletteShown                     string
 	commandUses                      map[string]int
@@ -181,6 +184,10 @@ type app struct {
 	loading                          map[string]bool
 	tabs                             []*fileTab
 	selected                         int
+	leftTabs                         []*fileTab
+	leftSelected                     int
+	rightTabs                        []*fileTab
+	rightSelected                    int
 	terms                            []*shellTab
 	termSelected                     int
 	sidebar, showBottom, dark, wrap  bool
@@ -357,6 +364,9 @@ type app struct {
 	agentMentionDismissed            string
 	agentMentionKind                 byte
 	agentTokenStart, agentTokenEnd   int
+	agentMentionSelected             int
+	agentCompletionQuery             string
+	agentCompletionList              ui.ListState
 	agentCaret, agentCaretPending    int
 	agentScroll                      ui.ScrollState
 	registry                         []acpRegistryAgent
@@ -443,7 +453,7 @@ func (a *app) chooseProject() {
 			if len(paths) == 0 {
 				return
 			}
-			a.openProject(paths[0])
+			a.chooseProjectWindow(paths[0])
 		})
 	}()
 }
@@ -724,6 +734,16 @@ func (a *app) placeTab(tab *fileTab, preview bool) {
 				a.lastActiveTab = tab
 			}
 			a.tabs[i] = tab
+			for leftIndex, leftTab := range a.leftTabs {
+				if leftTab == old {
+					a.leftTabs[leftIndex] = tab
+				}
+			}
+			for rightIndex, rightTab := range a.rightTabs {
+				if rightTab == old {
+					a.rightTabs[rightIndex] = tab
+				}
+			}
 			if a.split && a.splitPath == old.path {
 				a.splitPath = tab.path
 			}
@@ -741,23 +761,21 @@ func (a *app) placeTab(tab *fileTab, preview bool) {
 // its text is not lost.
 func (a *app) previewIndex() int {
 	right := a.split && a.focusPane == 1
-	for i, f := range a.tabs {
+	tabs := a.tabs
+	if right {
+		tabs = a.rightTabs
+	} else if a.leftTabs != nil {
+		tabs = a.leftTabs
+	}
+	for _, f := range tabs {
 		if !f.preview || f.diff != nil || f.commitDiff != nil {
-			continue
-		}
-		if a.split && right && f.path != a.splitPath {
-			continue
-		}
-		if a.split && !right && f.path == a.splitPath && i != a.selected {
-			// The right pane shows it, and the left does not: it is not
-			// the preview the left pane replaces.
 			continue
 		}
 		if f.state != nil && f.state.Buffer.Modified() {
 			f.preview = false
 			continue
 		}
-		return i
+		return a.globalTabIndex(f.path)
 	}
 	return -1
 }
@@ -796,11 +814,7 @@ func (a *app) closeTab(index int) {
 				if a.selected >= len(a.tabs) {
 					a.selected = len(a.tabs) - 1
 				}
-				if a.split && a.splitPath == f.path && a.splitIndex() < 0 {
-					// The right pane's file is gone: it shows what the left
-					// and it have left, else nothing.
-					a.splitPath = ""
-				}
+				a.removePaneTabs(map[*fileTab]bool{f: true})
 				delete(a.stamps, f.path)
 				a.lspDidClose(f)
 				a.updateWatchTargets()
@@ -931,17 +945,36 @@ func (a *app) newTerminal() {
 	}
 	a.showBottom = true
 	opts := terminal.Options{Dir: root, ShellIntegration: true, Padding: terminal.Padding{X: 12, Y: 8}, Font: terminal.Font{Size: a.fontSize}, CopyOnSelect: terminal.CopyOnSelectClipboard}
+	var remote core.Connection
+	connected := a.connection != nil && (a.connection.Kind == core.KindDocker || (a.connection.Kind == core.KindSSH && a.connection.Auth != ""))
 	if a.connection != nil {
-		command, err := a.connection.TerminalCommand()
-		if err != nil {
-			a.report(err)
-			return
-		}
+		remote = *a.connection
 		opts.Dir = ""
 		opts.ShellIntegration = false
-		opts.Command = append([]string{command.Program}, command.Args...)
+		if !connected {
+			command, err := a.connection.TerminalCommand()
+			if err != nil {
+				a.report(err)
+				return
+			}
+			opts.Command = append([]string{command.Program}, command.Args...)
+		}
 	}
 	go func() {
+		if connected {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			conn, err := remote.TerminalConn(ctx)
+			cancel()
+			if err != nil {
+				a.update(func() {
+					if generation == a.generation {
+						a.report(err)
+					}
+				})
+				return
+			}
+			opts.Conn = conn
+		}
 		t, err := terminal.New(opts)
 		a.update(func() {
 			if generation != a.generation {

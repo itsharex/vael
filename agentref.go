@@ -320,33 +320,45 @@ func (a *app) agentCompletion(c *ui.Context, p palette, input ui.Element) {
 	if len(candidates) == 0 {
 		return
 	}
+	queryKey := string(a.agentMentionKind) + a.agentMentionQuery
+	if queryKey != a.agentCompletionQuery {
+		a.agentCompletionQuery = queryKey
+		a.agentMentionSelected = 0
+		a.agentCompletionList = ui.ListState{}
+	}
+	if a.agentMentionSelected >= len(candidates) {
+		a.agentMentionSelected = len(candidates) - 1
+	}
+	state := &a.agentCompletionList
+	state.Selected = &a.agentMentionSelected
+	state.Key = func(i int) any { return candidates[i].insert }
+	state.Label = func(i int) string { return candidates[i].label }
 	popup := ui.Popover(c, input, &a.agentMentionOpen, func() {
-		ui.Scroll(c).FillWidth().MaxHeight(150).Background(p.wash).Children(func() {
-			ui.Column(c).FillWidth().Gap(1).Children(func() {
-				for _, candidate := range candidates {
-					candidate := candidate
-					icon, color := fileIcon, p.muted
-					if candidate.command {
-						icon, color = taskIcon, p.accent
-					} else if candidate.ref != nil && candidate.ref.Kind == "dir" {
-						icon, color = folderIcon, p.accent
-					}
-					row := ui.ButtonBase(c).FillWidth().Height(24).Padding(0, 8).Gap(7).Radius(4).
-						AlignItems(ui.Center).Label("插入 " + candidate.label)
-					if row.Hovered() {
-						row.Background(p.edge)
-					}
-					row.Children(func() {
-						ui.Icon(c, icon).Size(12, 12).TextColor(color)
-						ui.Text(c, candidate.label).FontSize(11).TextColor(p.text).Grow(1).
-							MinWidth(0).SingleLine().Ellipsis("…")
-					})
-					if row.Clicked() {
-						a.chooseAgentCandidate(candidate)
-					}
-				}
+		ui.List(c, state, len(candidates), func(i int) {
+			candidate := candidates[i]
+			icon, color := fileIcon, p.muted
+			if candidate.command {
+				icon, color = taskIcon, p.accent
+			} else if candidate.ref != nil && candidate.ref.Kind == "dir" {
+				icon, color = folderIcon, p.accent
+			}
+			row := ui.ButtonBase(c).FillWidth().Height(24).Padding(0, 8).Gap(7).Radius(4).
+				AlignItems(ui.Center).Label("插入 " + candidate.label)
+			if i == a.agentMentionSelected {
+				row.Background(p.selected)
+			} else if row.Hovered() {
+				row.Background(p.edge)
+			}
+			row.Children(func() {
+				ui.Icon(c, icon).Size(12, 12).TextColor(color)
+				ui.Text(c, candidate.label).FontSize(11).TextColor(p.text).Grow(1).
+					MinWidth(0).SingleLine().Ellipsis("…")
 			})
-		})
+			if row.Clicked() {
+				a.agentMentionSelected = i
+				a.chooseAgentCandidate(candidate)
+			}
+		}).Width(360).MaxHeight(150).Background(p.wash)
 	})
 	if popup.Valid() {
 		popup.AttachTo(input, ui.AnchorTopStart, ui.AnchorBottomStart)

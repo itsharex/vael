@@ -101,7 +101,8 @@ func main() {
 		a.menus()
 		go a.checkUpdates(false)
 		if !anotherWindow && len(os.Args) == 1 && sessionErr == nil && session.ConnectionKind != "" {
-			a.connectEnvironment(core.Connection{Kind: session.ConnectionKind, Target: session.Target, Root: session.Root, Binary: session.Binary})
+			a.connectEnvironment(core.Connection{Kind: session.ConnectionKind, Target: session.Target, Root: session.Root, Binary: session.Binary,
+				Port: session.Port, Auth: session.ConnectionAuth, KeyPath: session.KeyPath, DockerHost: session.DockerHost})
 		} else {
 			a.openProject(root)
 		}

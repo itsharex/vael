@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"vael/internal/core"
 	"vael/internal/workspace"
 )
@@ -35,6 +36,7 @@ type agentLine struct {
 	// Collapsed says what the line hides until it is clicked: the words
 	// of a thought, or the detail of a tool.
 	Collapsed bool
+	markdown  *markdown.Options
 }
 
 // acpPending is a request of the agent that waits for the editor to say
@@ -600,7 +602,7 @@ func (a *app) openSubagentTab(update acpUpdate) {
 		return
 	}
 	now := time.Now().Format(time.RFC3339)
-	tab := &chatTab{id: a.nextChatID(), title: title, titled: true, updated: now,
+	tab := &chatTab{id: a.nextChatID(), title: title, agent: a.chosenAgentName(), titled: true, updated: now,
 		subagent: true, subState: state}
 	tab.state = blankChatState()
 	tab.state.session, tab.state.status = session, "子 Agent"
@@ -1106,7 +1108,10 @@ func (a *app) agentToolbar(c *ui.Context, p palette) {
 		if selector.Clicked() {
 			a.agentMenuOpen = !a.agentMenuOpen
 		}
-		ui.Popover(c, selector, &a.agentMenuOpen, func() { a.agentMenu(c, p) })
+		menu := ui.Popover(c, selector, &a.agentMenuOpen, func() { a.agentMenu(c, p) })
+		if menu.Valid() {
+			menu.AttachTo(selector, ui.AnchorTopStart, ui.AnchorBottomStart)
+		}
 		a.agentNewChatButton(c, p)
 		a.agentHistoryButton(c, p)
 		ui.Box(c).Grow(1)
@@ -1299,7 +1304,7 @@ func (a *app) openForkedChat(source, name string, session acpSession) {
 		state.commands = session.AvailableCommands
 	}
 	state.lines = append(state.lines, agentLine{Kind: "note", Text: "已从「" + name + "」分叉出新会话。"})
-	tab := &chatTab{id: a.nextChatID(), title: "分叉：" + name,
+	tab := &chatTab{id: a.nextChatID(), title: "分叉：" + name, agent: a.chosenAgentName(),
 		updated: time.Now().Format(time.RFC3339), state: state}
 	a.chatTabs = append(a.chatTabs, tab)
 	a.chatActivate(len(a.chatTabs) - 1)
@@ -1358,16 +1363,16 @@ func (a *app) agentLineView(c *ui.Context, p palette, line *agentLine, index int
 		// from it.
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Start).Children(func() {
 			ui.Box(c).Width(2).FillHeight().Background(p.edge).Shrink(0)
-			ui.Text(c, line.Text).FontSize(10.5).TextColor(p.muted).Grow(1).MinWidth(0)
+			a.agentMarkdownLine(c, p, line, 10.5, false, p.muted)
 		})
 	case "tool":
 		a.agentToolView(c, p, line)
 	case "thought":
 		a.agentThoughtView(c, p, line, index)
 	case "you":
-		a.agentMessageView(c, p, line.Text, true)
+		a.agentMessageView(c, p, line, true, false)
 	default:
-		a.agentMessageView(c, p, line.Text, false)
+		a.agentMessageView(c, p, line, false, a.agentBusy && index == len(a.agentLines)-1)
 	}
 }
 
@@ -1412,7 +1417,7 @@ func (a *app) agentThoughtView(c *ui.Context, p palette, line *agentLine, index 
 			line.Collapsed = !line.Collapsed
 		}
 		if open {
-			ui.Text(c, line.Text).FontSize(10.5).TextColor(p.muted).LineHeight(1.45)
+			a.agentMarkdownLine(c, p, line, 10.5, a.agentBusy && index == len(a.agentLines)-1, p.muted)
 		}
 	})
 }
@@ -1488,9 +1493,9 @@ func toolKindIcon(kind string) *ui.SVG {
 
 // agentMessageView is what the user or the agent said, the user's in a
 // bubble at the right, the agent's as running text.
-func (a *app) agentMessageView(c *ui.Context, p palette, text string, mine bool) {
+func (a *app) agentMessageView(c *ui.Context, p palette, line *agentLine, mine, streaming bool) {
 	if !mine {
-		a.agentMarkdown(c, p, text, 11.5, p.text)
+		a.agentMarkdownLine(c, p, line, 11.5, streaming, p.text)
 		return
 	}
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
@@ -1502,7 +1507,7 @@ func (a *app) agentMessageView(c *ui.Context, p palette, text string, mine bool)
 			ui.Box(c).Grow(1)
 			ui.Box(c).MaxWidthPercent(88).Padding(8, 10).Radius(6).
 				Background(p.edge).Children(func() {
-				a.agentMarkdown(c, p, text, 11.5, p.text)
+				a.agentMarkdownLine(c, p, line, 11.5, false, p.text)
 			})
 		})
 	})
@@ -1511,22 +1516,35 @@ func (a *app) agentMessageView(c *ui.Context, p palette, text string, mine bool)
 // agentMarkdown draws what the agent says: its prose, its lists, and its
 // code, which stands apart in a block of its own.
 func (a *app) agentMarkdown(c *ui.Context, p palette, text string, size float32, color ui.Color) {
-	for _, block := range splitAgentText(text) {
-		block := block
-		if block.code {
-			ui.Column(c).FillWidth().Background(p.wash).Radius(5).Padding(6, 8).Gap(2).Children(func() {
-				if block.lang != "" {
-					ui.Text(c, block.lang).FontSize(9).TextColor(p.muted)
-				}
-				ui.Text(c, block.text).Font("monospace").FontSize(size - 1).
-					TextColor(p.text).LineHeight(1.4)
-			})
-			continue
-		}
-		if strings.TrimSpace(block.text) == "" {
-			continue
-		}
-		ui.RichText(c, agentSpans(block.text, size, color, p)...).FillWidth()
+	options := &markdown.Options{Theme: &markdown.Theme{FontSize: size, Text: color}}
+	if options.Theme.Text == (ui.Color{}) {
+		options.Theme.Text = p.text
+	}
+	a.agentMarkdownWithOptions(c, text, size, options, false)
+}
+
+func (a *app) agentMarkdownLine(c *ui.Context, p palette, line *agentLine, size float32, streaming bool, color ui.Color) {
+	if line.markdown == nil {
+		line.markdown = &markdown.Options{Theme: &markdown.Theme{FontSize: size, Text: color}}
+	}
+	line.markdown.Theme.FontSize = size
+	line.markdown.Theme.Text = color
+	a.agentMarkdownWithOptions(c, line.Text, size, line.markdown, streaming)
+}
+
+func (a *app) agentMarkdownWithOptions(c *ui.Context, text string, size float32, options *markdown.Options, streaming bool) {
+	if options == nil {
+		options = &markdown.Options{Theme: &markdown.Theme{FontSize: size}}
+	}
+	if options.Theme == nil {
+		options.Theme = &markdown.Theme{FontSize: size}
+	}
+	options.Theme.FontSize = size
+	options.WrapCode = true
+	if streaming {
+		markdown.Stream(c, text, options).FillWidth()
+	} else {
+		markdown.View(c, text, options).FillWidth()
 	}
 }
 
@@ -1833,6 +1851,25 @@ func (a *app) agentComposer(c *ui.Context, p palette) {
 				return true
 			})
 			input.OnTextKey(func(k ui.TextKey) bool {
+				if a.agentMentionOpen && (k.Key == ui.KeyDown || k.Key == ui.KeyUp) {
+					if candidates := a.agentCandidates(); len(candidates) > 0 {
+						if k.Key == ui.KeyDown && a.agentMentionSelected < len(candidates)-1 {
+							a.agentMentionSelected++
+						} else if k.Key == ui.KeyUp && a.agentMentionSelected > 0 {
+							a.agentMentionSelected--
+						}
+						a.agentCompletionList.ScrollIntoView(a.agentMentionSelected)
+						return true
+					}
+				}
+				if k.Key == ui.KeyEnter && k.Mods == 0 && a.agentMentionOpen {
+					if candidates := a.agentCandidates(); len(candidates) > 0 {
+						selected := max(0, min(a.agentMentionSelected, len(candidates)-1))
+						a.chooseAgentCandidate(candidates[selected])
+						k.SetText("")
+						return true
+					}
+				}
 				// Enter sends, or joins the queue while the agent works;
 				// Shift+Enter breaks the line.
 				if k.Key != ui.KeyEnter || k.Mods != 0 {

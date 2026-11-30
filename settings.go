@@ -147,7 +147,9 @@ func (a *app) settingsView(c *ui.Context, p palette) {
 						}
 					})
 					ui.Scroll(c).FillWidth().FillHeight().Children(func() {
-						ui.Column(c).FillWidth().Gap(2).Children(func() {
+						// Scrollbars overlay the scroll view; keep trailing row
+						// controls clear of the bar.
+						ui.Column(c).FillWidth().Padding(0, 14, 0, 0).Gap(2).Children(func() {
 							switch a.settingsSection {
 							case settingsEditor:
 								a.editorSettings(c, p)

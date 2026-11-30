@@ -3,11 +3,54 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
+
+type projectOpenPrompt struct{ root string }
+
+func (a *app) chooseProjectWindow(root string) {
+	if filepath.Clean(root) == filepath.Clean(a.root) {
+		return
+	}
+	a.projectOpenPrompt = &projectOpenPrompt{root: root}
+}
+
+func (a *app) projectOpenPromptView(c *ui.Context, p palette) {
+	if a.projectOpenPrompt == nil {
+		return
+	}
+	prompt := a.projectOpenPrompt
+	open := true
+	ui.Modal(c, &open, func() {
+		ui.Column(c).Width(380).Padding(22).Gap(12).Children(func() {
+			ui.Text(c, "打开项目").FontSize(17).FontWeight(650)
+			ui.Text(c, prompt.root).FontSize(11).TextColor(p.muted).SingleLine().Ellipsis("…")
+			ui.Text(c, "选择项目打开的位置。").FontSize(11).TextColor(p.muted)
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				ui.Spacer(c)
+				if ui.Button(c, "取消").Clicked() {
+					open = false
+				}
+				if ui.Button(c, "新建窗口").Clicked() {
+					open = false
+					a.launchWindow(prompt.root)
+				}
+				if ui.PrimaryButton(c, "使用当前窗口").Clicked() {
+					open = false
+					a.openProject(prompt.root)
+				}
+			})
+		})
+	})
+	if !open {
+		a.projectOpenPrompt = nil
+	}
+}
 
 // New windows: Vael opens another window by starting another copy of
 // itself, with the flag that keeps this window's session out of it. Each

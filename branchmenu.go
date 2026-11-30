@@ -53,15 +53,15 @@ func (a *app) branchMenu(c *ui.Context, p palette) {
 			ui.Divider(c)
 		}
 		ui.Scroll(c).FillWidth().MaxHeight(380).Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 14, 0, 0).Children(func() {
 				if query == "" {
 					menuHeader(c, p, "最近")
-					a.branchRow(c, p, a.repo.Branch, true)
+					a.branchRow(c, p, a.repo.Branch, true, "recent/current")
 					for _, name := range a.recentBranches {
 						if name == a.repo.Branch || !matches(name) {
 							continue
 						}
-						a.branchRow(c, p, name, false)
+						a.branchRow(c, p, name, false, "recent/"+name)
 					}
 				}
 				if a.branchSection(c, p, "本地", &a.branchLocalOpen, len(a.branches), query) {
@@ -71,7 +71,7 @@ func (a *app) branchMenu(c *ui.Context, p palette) {
 							continue
 						}
 						found++
-						a.branchRow(c, p, name, name == a.repo.Branch)
+						a.branchRow(c, p, name, name == a.repo.Branch, "local/"+name)
 					}
 					if found == 0 {
 						ui.Text(c, "没有匹配的本地分支").FontSize(10.5).TextColor(p.muted).Padding(6, 6, 3, 6)
@@ -131,7 +131,7 @@ func (a *app) branchSection(c *ui.Context, p palette, label string, open *bool, 
 
 // branchRow is a branch of the switcher: the one that is checked out has
 // a star, and its upstream with how far it is ahead and behind.
-func (a *app) branchRow(c *ui.Context, p palette, name string, current bool) {
+func (a *app) branchRow(c *ui.Context, p palette, name string, current bool, rowKey string) {
 	ui.Row(c).FillWidth().Height(26).Gap(2).Children(func() {
 		b := ui.ButtonBase(c).Grow(1).FillHeight().Padding(0, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label(name)
 		if current {
@@ -164,7 +164,7 @@ func (a *app) branchRow(c *ui.Context, p palette, name string, current bool) {
 				a.switchBranch(name)
 			}
 		}
-		a.branchActionsButton(c, p, name, false, current)
+		a.branchActionsButton(c, p, name, false, current, rowKey)
 	})
 }
 
@@ -184,7 +184,7 @@ func (a *app) remoteBranchRow(c *ui.Context, p palette, name string) {
 			a.branchMenuOpen = false
 			a.checkoutRemote(name)
 		}
-		a.branchActionsButton(c, p, name, true, false)
+		a.branchActionsButton(c, p, name, true, false, "remote/"+name)
 	})
 }
 
@@ -192,12 +192,12 @@ var branchActionsIcon = lineIcon(`<circle cx="5" cy="12" r="1"/><circle cx="12" 
 
 // branchActionsButton opens operations for one branch, keeping local branch
 // edits separate from actions on a remote-tracking branch.
-func (a *app) branchActionsButton(c *ui.Context, p palette, name string, remote, current bool) {
+func (a *app) branchActionsButton(c *ui.Context, p palette, name string, remote, current bool, rowKey string) {
 	kind, title := "local", "本地分支更多操作"
 	if remote {
 		kind, title = "remote", "远程分支更多操作"
 	}
-	key := kind + ":" + name
+	key := kind + ":" + rowKey
 	open := a.branchActionKey == key
 	b := ui.ButtonBase(c).Size(22, 22).Radius(4).Center().Label(title)
 	if b.Hovered() || open {

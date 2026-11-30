@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -139,11 +140,13 @@ func TestEnvironmentDialogAndRemotePaths(t *testing.T) {
 	if a.connectionPrompt == nil || a.connectionPrompt.Kind != "ssh" {
 		t.Fatal("environment dialog did not open")
 	}
-	if err := tt.Click("WSL"); err != nil {
-		t.Fatal(err)
-	}
-	if a.connectionPrompt.Kind != "wsl" {
-		t.Fatal("WSL was not selected")
+	if runtime.GOOS == "windows" {
+		if err := tt.Click("WSL"); err != nil {
+			t.Fatal(err)
+		}
+		if a.connectionPrompt.Kind != "wsl" {
+			t.Fatal("WSL was not selected")
+		}
 	}
 	if err := tt.Click("DOCKER"); err != nil {
 		t.Fatal(err)

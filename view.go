@@ -288,7 +288,7 @@ func (a *app) rightView(c *ui.Context, p palette) {
 		ui.Row(c).FillWidth().Height(36).Padding(0, 8, 0, 10).Gap(4).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.edge).Children(func() {
 			if item.ID == "agent" {
-				ui.Icon(c, a.agentLogo()).Size(14, 14).TextColor(p.accent)
+				ui.Icon(c, agentIcon).Size(14, 14).TextColor(p.accent)
 				ui.Text(c, item.Title).FontSize(12).FontWeight(650).TextColor(p.text)
 				if name := a.chosenAgentName(); name != "" {
 					ui.Text(c, "· "+name).FontSize(11).TextColor(p.muted).SingleLine().Ellipsis("…")
@@ -390,6 +390,7 @@ func (a *app) windowControls(c *ui.Context, p palette) {
 // are plain until the pointer is over them.
 func (a *app) editorTab(c *ui.Context, p palette, pane, i int, tab *fileTab) {
 	active := i == a.paneIndex(pane)
+	globalIndex := a.globalTabIndex(tab.path)
 	name := filepath.Base(tab.path)
 	if tab.commitDiff != nil {
 		name = tab.path
@@ -436,7 +437,7 @@ func (a *app) editorTab(c *ui.Context, p palette, pane, i int, tab *fileTab) {
 			ui.Icon(c, xIcon).Size(9, 9).TextColor(p.muted)
 		})
 		if close.Clicked() {
-			a.closeTab(i)
+			a.closePaneTab(pane, i)
 		}
 	})
 	// The tooltip says where the file is, or what the conversation is.
@@ -459,10 +460,9 @@ func (a *app) editorTab(c *ui.Context, p palette, pane, i int, tab *fileTab) {
 		tab.preview = false
 	}
 	if b.Clicked() {
-		a.focusPaneOn(pane)
-		a.focusTab(i)
+		a.focusPaneTab(pane, i)
 	}
-	tabMenu(c, a, tab, i, b)
+	tabMenu(c, a, tab, globalIndex, b)
 }
 
 func (a *app) colors() palette {
@@ -498,7 +498,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	a.agentPanelActive = panelAgent
 	ui.Column(c).Fill().Background(p.wash).Children(func() {
-		ui.Row(c).FillWidth().Height(36).AlignItems(ui.Center).Gap(8).Padding(0, 0, 0, 12).Children(func() {
+		ui.Row(c).FillWidth().Height(36).AlignItems(ui.Center).Gap(8).Padding(0, 8, 0, 12).Children(func() {
 			mac := runtime.GOOS == "darwin"
 			if mac {
 				a.windowControls(c, p)
@@ -704,6 +704,7 @@ func (a *app) view(c *ui.Context) {
 	a.symbolPromptView(c, p)
 	a.dialogs(c, p)
 	a.projectPromptView(c, p)
+	a.projectOpenPromptView(c, p)
 	a.clonePromptView(c, p)
 	a.branchPromptView(c, p)
 	a.branchRenamePromptView(c, p)
@@ -975,12 +976,18 @@ func (a *app) editorPane(c *ui.Context, p palette, pane int) {
 
 // editorTabStrip is a pane's bar of tabs and its split control.
 func (a *app) editorTabStrip(c *ui.Context, p palette, pane int) {
-	tabCount := len(a.tabs)
+	tabs := a.tabs
+	if pane == 1 {
+		tabs = a.rightTabs
+	} else if a.leftTabs != nil {
+		tabs = a.leftTabs
+	}
+	tabCount := len(tabs)
 	ui.Row(c).FillWidth().Height(36).Shrink(0).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.edge).Children(func() {
 		ui.ScrollHorizontal(c).FillHeight().Grow(1).Shrink(1).Children(func() {
 			ui.Row(c).Height(36).Padding(2, 4).Gap(2).AlignItems(ui.Center).Children(func() {
-				for i, f := range a.tabs {
+				for i, f := range tabs {
 					a.editorTab(c, p, pane, i, f)
 				}
 				if tabCount > 1 {
@@ -988,11 +995,10 @@ func (a *app) editorTabStrip(c *ui.Context, p palette, pane int) {
 					overflow.Children(func() { ui.Icon(c, chevronDownIcon).Size(12, 12).TextColor(p.muted) })
 					overflow.Tooltip("全部标签页")
 					overflow.Menu(func(m *ui.Menu) {
-						for i, tab := range a.tabs {
+						for i, tab := range tabs {
 							name := filepath.Base(tab.path)
 							if m.Item(name).Chosen() {
-								a.focusPaneOn(pane)
-								a.focusTab(i)
+								a.focusPaneTab(pane, i)
 							}
 						}
 					})
@@ -1025,8 +1031,8 @@ func (a *app) welcomeView(c *ui.Context, p palette) {
 			if ui.PrimaryButton(c, "打开项目").Clicked() {
 				a.chooseProject()
 			}
-			if ui.Button(c, "新建文件").Clicked() {
-				a.prompt = &namePrompt{}
+			if ui.Button(c, "新建项目").Clicked() {
+				a.openProjectPrompt()
 			}
 			if ui.Button(c, "启动终端").Clicked() {
 				a.newTerminal()
@@ -1234,12 +1240,23 @@ func (a *app) gitHeader(c *ui.Context, p palette) {
 		a.loadBranches()
 	}
 	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-		if quiet(c, "⑂ "+a.repo.Branch, false, p) {
-			a.branchOpen = !a.branchOpen
-			if a.branchOpen {
+		branch := ui.ButtonBase(c).Height(24).Padding(0, 6).Radius(5).Gap(5).
+			AlignItems(ui.Center).Label("切换分支：" + a.repo.Branch)
+		if branch.Hovered() {
+			branch.Background(p.edge)
+		}
+		branch.Children(func() {
+			ui.Icon(c, gitIcon).Size(12, 12).TextColor(p.muted)
+			ui.Text(c, a.repo.Branch).FontSize(11.5).TextColor(p.text).SingleLine().Ellipsis("…")
+			ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
+		})
+		if branch.Clicked() {
+			a.branchMenuOpen = !a.branchMenuOpen
+			if a.branchMenuOpen {
 				a.loadBranches()
 			}
 		}
+		branch.Tooltip("切换分支与 Git 操作")
 		ui.Spacer(c)
 		if !a.gitBusy && iconButton(c, cloudDownloadIcon, "从所有远端获取", false, p) {
 			a.gitRemote("fetch", "--all")
@@ -1251,31 +1268,6 @@ func (a *app) gitHeader(c *ui.Context, p palette) {
 			a.gitRemote("push")
 		}
 	})
-	if a.branchOpen {
-		ui.Scroll(c).FillWidth().MaxHeight(160).Children(func() {
-			ui.Column(c).FillWidth().Gap(1).Children(func() {
-				for _, branch := range a.branches {
-					branch := branch
-					row := ui.ButtonBase(c).FillWidth().Height(26).Padding(0, 6).Radius(4).Label(branch)
-					if branch == a.repo.Branch {
-						row.Background(p.selected)
-					} else if row.Hovered() {
-						row.Background(p.edge)
-					}
-					row.Children(func() {
-						ui.Text(c, branch).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
-					})
-					if row.Clicked() {
-						a.branchOpen = false
-						a.switchBranch(branch)
-					}
-				}
-				if len(a.branches) == 0 {
-					ui.Text(c, "正在读取分支…").FontSize(11).TextColor(p.muted)
-				}
-			})
-		})
-	}
 }
 
 // gitView is the commit panel: the message of the next commit, the

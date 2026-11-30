@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -14,6 +15,10 @@ func (a *app) currentEnvironment() workspace.Environment {
 		e.Kind = a.connection.Kind
 		e.Target = a.connection.Target
 		e.Binary = a.connection.Binary
+		e.Auth = a.connection.Auth
+		e.KeyPath = a.connection.KeyPath
+		e.DockerHost = a.connection.DockerHost
+		e.Port = a.connection.Port
 	}
 	return e
 }
@@ -34,7 +39,9 @@ func (a *app) saveConnectionProfile(c core.Connection) {
 		a.report(err)
 		return
 	}
-	e := workspace.Environment{Name: a.profileName, Kind: c.Kind, Target: c.Target, Root: c.Root, Binary: c.Binary}
+	e := workspace.Environment{Name: a.profileName, Kind: c.Kind, Target: c.Target, Root: c.Root, Binary: c.Binary,
+		Auth: c.Auth, KeyPath: c.KeyPath, DockerHost: c.DockerHost}
+	e.Port = c.Port
 	if err := a.environments.SaveProfile(e); err != nil {
 		a.report(err)
 		return
@@ -44,10 +51,11 @@ func (a *app) saveConnectionProfile(c core.Connection) {
 func (a *app) openEnvironment(e workspace.Environment) {
 	a.settingsOpen = false
 	if e.Kind == "" {
-		a.openProject(e.Root)
+		a.chooseProjectWindow(e.Root)
 		return
 	}
-	a.connectEnvironment(core.Connection{Kind: e.Kind, Target: e.Target, Root: e.Root, Binary: e.Binary})
+	a.connectEnvironment(core.Connection{Kind: e.Kind, Target: e.Target, Root: e.Root, Binary: e.Binary,
+		Auth: e.Auth, KeyPath: e.KeyPath, DockerHost: e.DockerHost, Port: e.Port})
 }
 
 // environmentMenu is the dropdown of the title bar's environment button: the
@@ -176,6 +184,11 @@ func (a *app) environmentsSettings(c *ui.Context, p palette) {
 						a.connectionPrompt = &core.Connection{
 							Kind: profile.Kind, Target: profile.Target,
 							Root: profile.Root, Binary: profile.Binary,
+							Auth: profile.Auth, KeyPath: profile.KeyPath, DockerHost: profile.DockerHost, Port: profile.Port,
+						}
+						a.connectionPort = ""
+						if profile.Port > 0 {
+							a.connectionPort = strconv.Itoa(profile.Port)
 						}
 					}
 				}

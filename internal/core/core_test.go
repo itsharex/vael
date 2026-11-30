@@ -257,15 +257,15 @@ func TestConnectionCommands(t *testing.T) {
 		config         Connection
 		core, terminal Command
 	}{
-		{Connection{KindSSH, "devbox", "/srv/a'b", "/opt/vael-core", 0},
+		{Connection{Kind: KindSSH, Target: "devbox", Root: "/srv/a'b", Binary: "/opt/vael-core"},
 			Command{"ssh", append(append([]string{"-T"}, []string{"-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/cm_%C", "-o", "ControlPersist=30m", "-o", "ConnectTimeout=15"}...), "devbox", "'/opt/vael-core' --stdio")},
 			Command{"ssh", append(append([]string{"-tt"}, []string{"-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/cm_%C", "-o", "ControlPersist=30m", "-o", "ConnectTimeout=15"}...), "devbox", `cd '/srv/a'"'"'b' && exec "${SHELL:-/bin/sh}" -l`)}},
-		{Connection{KindSSH, "devbox", "/srv/a'b", "/opt/vael-core", 2222},
+		{Connection{Kind: KindSSH, Target: "devbox", Root: "/srv/a'b", Binary: "/opt/vael-core", Port: 2222},
 			Command{"ssh", append(append(append([]string{"-T"}, []string{"-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/cm_%C", "-o", "ControlPersist=30m", "-o", "ConnectTimeout=15"}...), "-p", "2222"), "devbox", "'/opt/vael-core' --stdio")},
 			Command{"ssh", append(append(append([]string{"-tt"}, []string{"-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/cm_%C", "-o", "ControlPersist=30m", "-o", "ConnectTimeout=15"}...), "-p", "2222"), "devbox", `cd '/srv/a'"'"'b' && exec "${SHELL:-/bin/sh}" -l`)}},
-		{Connection{KindDocker, "dev-container", "/workspace", "vael-core", 0}, Command{"docker", []string{"exec", "-i", "--", "dev-container", "/bin/sh", "-c", "'vael-core' --stdio"}}, Command{"docker", []string{"exec", "-it", "--workdir", "/workspace", "--", "dev-container", "/bin/sh", "-l"}}},
-		{Connection{KindWSL, "Ubuntu", "/home/dev/project", "/usr/local/bin/vael-core", 0}, Command{"wsl.exe", []string{"--distribution", "Ubuntu", "--exec", "/bin/sh", "-c", "'/usr/local/bin/vael-core' --stdio"}}, Command{"wsl.exe", []string{"--distribution", "Ubuntu", "--cd", "/home/dev/project", "--exec", "/bin/sh", "-l"}}},
-		{Connection{KindWSL, "", "/home/dev/project", "vael-core", 0}, Command{"wsl.exe", []string{"--exec", "/bin/sh", "-c", "'vael-core' --stdio"}}, Command{"wsl.exe", []string{"--cd", "/home/dev/project", "--exec", "/bin/sh", "-l"}}},
+		{Connection{Kind: KindDocker, Target: "dev-container", Root: "/workspace", Binary: "vael-core"}, Command{"docker", []string{"exec", "-i", "--", "dev-container", "/bin/sh", "-c", "'vael-core' --stdio"}}, Command{"docker", []string{"exec", "-it", "--workdir", "/workspace", "--", "dev-container", "/bin/sh", "-l"}}},
+		{Connection{Kind: KindWSL, Target: "Ubuntu", Root: "/home/dev/project", Binary: "/usr/local/bin/vael-core"}, Command{"wsl.exe", []string{"--distribution", "Ubuntu", "--exec", "/bin/sh", "-c", "'/usr/local/bin/vael-core' --stdio"}}, Command{"wsl.exe", []string{"--distribution", "Ubuntu", "--cd", "/home/dev/project", "--exec", "/bin/sh", "-l"}}},
+		{Connection{Kind: KindWSL, Root: "/home/dev/project", Binary: "vael-core"}, Command{"wsl.exe", []string{"--exec", "/bin/sh", "-c", "'vael-core' --stdio"}}, Command{"wsl.exe", []string{"--cd", "/home/dev/project", "--exec", "/bin/sh", "-l"}}},
 	} {
 		got, err := test.config.CoreCommand()
 		if err != nil {
@@ -288,7 +288,7 @@ func TestConnectionCommands(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []Connection{{KindSSH, "-bad", "/srv", "core", 0}, {KindDocker, "c", "relative", "core", 0}, {"unknown", "c", "/srv", "core", 0}, {KindSSH, "a b", "/srv", "core", 0}} {
+	for _, c := range []Connection{{Kind: KindSSH, Target: "-bad", Root: "/srv", Binary: "core"}, {Kind: KindDocker, Target: "c", Root: "relative", Binary: "core"}, {Kind: "unknown", Target: "c", Root: "/srv", Binary: "core"}, {Kind: KindSSH, Target: "a b", Root: "/srv", Binary: "core"}} {
 		if _, err := c.CoreCommand(); err == nil {
 			t.Fatalf("accepted %+v", c)
 		}
@@ -302,12 +302,12 @@ func (c Command) sameProgramAs(other Command) bool {
 }
 
 func TestHostProbeAndCorePath(t *testing.T) {
-	c := Connection{KindSSH, "devbox", "/srv", "", 0}
+	c := Connection{Kind: KindSSH, Target: "devbox", Root: "/srv"}
 	if got := c.CorePath(); got != DefaultCorePath {
 		t.Fatalf("core path: %q", got)
 	}
 	// A leading ~ becomes $HOME, which the shell of the host expands.
-	if got := (Connection{KindSSH, "devbox", "/srv", "~/tools/vael-core", 0}).CorePath(); got != "$HOME/tools/vael-core" {
+	if got := (Connection{Kind: KindSSH, Target: "devbox", Root: "/srv", Binary: "~/tools/vael-core"}).CorePath(); got != "$HOME/tools/vael-core" {
 		t.Fatalf("tilde core path: %q", got)
 	}
 	// A path with $ is quoted with double quotes, so that $HOME expands.
@@ -317,10 +317,10 @@ func TestHostProbeAndCorePath(t *testing.T) {
 	if got := shellPath("/opt/vae'l-core"); got != `'/opt/vae'"'"'l-core'` {
 		t.Fatalf("quoted plain path: %q", got)
 	}
-	if got := (Connection{KindSSH, "devbox", "/srv", "/opt/vael-core", 0}).CorePath(); got != "/opt/vael-core" {
+	if got := (Connection{Kind: KindSSH, Target: "devbox", Root: "/srv", Binary: "/opt/vael-core"}).CorePath(); got != "/opt/vael-core" {
 		t.Fatalf("explicit core path: %q", got)
 	}
-	if got := (Connection{KindSSH, "devbox", "/srv", "vael-core", 0}).CorePath(); got != "vael-core" {
+	if got := (Connection{Kind: KindSSH, Target: "devbox", Root: "/srv", Binary: "vael-core"}).CorePath(); got != "vael-core" {
 		t.Fatalf("command core path: %q", got)
 	}
 	probe, err := c.hostCommand("uname -s; uname -m")

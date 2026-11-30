@@ -1,12 +1,16 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"vael/internal/core"
 )
@@ -32,6 +36,9 @@ func (a *app) showConnectionPrompt() {
 	if a.connection != nil {
 		c = *a.connection
 	}
+	if c.Kind == core.KindSSH && c.Auth == "" {
+		c.Auth = "key"
+	}
 	a.connectionPrompt = &c
 	a.profileName = ""
 	a.connectionPort = ""
@@ -40,6 +47,15 @@ func (a *app) showConnectionPrompt() {
 	}
 }
 func (a *app) connectEnvironment(c core.Connection, discard ...bool) {
+	if c.Kind == core.KindSSH && c.Auth == "password" && c.Password == "" {
+		if password, err := mygo.Secrets.Service("Vael SSH").Get(sshCredentialKey(c)); err == nil {
+			c.Password = string(password)
+		} else {
+			a.connectionPrompt = &c
+			a.report(fmt.Errorf("请输入该 SSH 连接的密码"))
+			return
+		}
+	}
 	if err := c.Validate(); err != nil {
 		a.report(err)
 		return
@@ -61,7 +77,7 @@ func (a *app) connectEnvironment(c core.Connection, discard ...bool) {
 		if local := core.LocalCorePath(); local != "" {
 			steps = append(steps, "安装核心")
 			installed, installErr := c.EnsureCore(ctx, local)
-			if installErr != nil && c.Kind == core.KindSSH {
+			if installErr != nil && (c.Kind == core.KindSSH || c.Kind == core.KindDocker) {
 				// Without a core on the host nothing works; the editor
 				// still tries the command the user asked for, which may
 				// point at a core of its own.
@@ -97,7 +113,15 @@ func (a *app) connectEnvironment(c core.Connection, discard ...bool) {
 				return
 			}
 			c.Root = info.Path
-			open := func() { a.connectionPrompt = nil; a.useProject(backend, &c, info.Path) }
+			open := func() {
+				a.connectionPrompt = nil
+				if c.Kind == core.KindSSH && c.Auth == "password" && c.Password != "" {
+					if err := mygo.Secrets.Service("Vael SSH").Set(sshCredentialKey(c), []byte(c.Password)); err != nil {
+						a.report(fmt.Errorf("连接已建立，但密码未能存入系统凭据库：%w", err))
+					}
+				}
+				a.useProject(backend, &c, info.Path)
+			}
 			// A user may have continued typing while the connection was starting.
 			if a.newEditsSince(edits) {
 				backend.Close()
@@ -111,6 +135,11 @@ func (a *app) connectEnvironment(c core.Connection, discard ...bool) {
 			}
 		})
 	}()
+}
+
+func sshCredentialKey(c core.Connection) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", c.Target, c.Port)))
+	return "ssh-" + hex.EncodeToString(sum[:16])
 }
 func (a *app) connectionDialog(c *ui.Context, p palette) {
 	if a.connectionPrompt == nil {
@@ -128,7 +157,11 @@ func (a *app) connectionDialog(c *ui.Context, p palette) {
 				a.settingsSection = settingsEnv
 			}
 			ui.Row(c).Gap(6).Children(func() {
-				for _, kind := range []string{"ssh", "wsl", "docker"} {
+				kinds := []string{"ssh", "docker"}
+				if runtime.GOOS == "windows" {
+					kinds = []string{"ssh", "wsl", "docker"}
+				}
+				for _, kind := range kinds {
 					if quiet(c, strings.ToUpper(kind), config.Kind == kind, p) && !a.connecting {
 						config.Kind = kind
 						config.Target = ""
@@ -144,24 +177,44 @@ func (a *app) connectionDialog(c *ui.Context, p palette) {
 			} else {
 				config.Port = 0
 			}
-			targetLabel := "SSH 别名或 user@host"
-			hint := "使用本机 OpenSSH 配置及密钥代理；请先在终端完成首次连接。"
+			targetLabel := "SSH 用户名@主机"
+			hint := "SSH 支持密码和私钥认证；请先将主机指纹加入 ~/.ssh/known_hosts。"
 			if config.Kind == "wsl" {
 				targetLabel = "WSL 发行版（留空使用默认）"
 				hint = "UI 运行在 Windows；核心运行在对应 WSL 发行版中。"
 			}
 			if config.Kind == "docker" {
 				targetLabel = "运行中的容器名称或 ID"
-				hint = "使用本机 Docker CLI 当前上下文；目标容器需已运行。"
+				hint = "使用 Docker Go 客户端连接；Docker Host 留空时自动检测本机配置。"
 			}
 			ui.Text(c, targetLabel).FontSize(12).TextColor(p.muted)
 			ui.TextInput(c, &config.Target).FillWidth().ReadOnly(a.connecting).Label("环境目标")
 			if config.Kind == core.KindSSH {
+				ui.Row(c).Gap(6).Children(func() {
+					for _, auth := range []string{"key", "password"} {
+						label, selected := "密钥", config.Auth == auth
+						if auth == "password" {
+							label = "密码"
+						}
+						if quiet(c, label, selected, p) && !a.connecting {
+							config.Auth = auth
+						}
+					}
+				})
+				if config.Auth == "password" {
+					ui.TextInput(c, &config.Password).FillWidth().Password().Label("SSH 密码").ReadOnly(a.connecting)
+				} else {
+					ui.TextInput(c, &config.KeyPath).FillWidth().Placeholder("留空自动检测 ~/.ssh 密钥").Label("私钥文件路径").ReadOnly(a.connecting)
+				}
 				ui.Row(c).FillWidth().Gap(8).Children(func() {
 					ui.Text(c, "端口").FontSize(12).TextColor(p.muted)
 					ui.TextInput(c, &a.connectionPort).Width(90).Placeholder("默认").Label("SSH 端口").ReadOnly(a.connecting)
 					ui.Spacer(c)
 				})
+			}
+			if config.Kind == core.KindDocker {
+				ui.Text(c, "Docker Host（留空自动检测）").FontSize(12).TextColor(p.muted)
+				ui.TextInput(c, &config.DockerHost).FillWidth().Placeholder("自动检测本机 Docker").Label("Docker Host").ReadOnly(a.connecting)
 			}
 			ui.Text(c, "目标环境中的项目绝对路径").FontSize(12).TextColor(p.muted)
 			ui.TextInput(c, &config.Root).FillWidth().ReadOnly(a.connecting).Label("环境项目路径")

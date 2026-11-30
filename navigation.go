@@ -378,6 +378,7 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 		// New results, new choice: the first match is what Enter opens.
 		a.quickShown = a.quickQuery
 		a.quickSelected = 0
+		a.quickFileList = ui.ListState{}
 	}
 	if a.quickSelected >= len(matches) {
 		a.quickSelected = max(0, len(matches)-1)
@@ -397,12 +398,11 @@ func (a *app) quickOpenView(c *ui.Context, p palette) {
 			if a.indexing {
 				ui.Text(c, "正在索引项目…").FontSize(11).TextColor(p.muted)
 			}
-			state := ui.ListState{
-				Selected: &a.quickSelected,
-				Key:      func(i int) any { return matches[i] },
-				Label:    func(i int) string { return matches[i] },
-			}
-			list := ui.List(c, &state, len(matches), func(i int) {
+			state := &a.quickFileList
+			state.Selected = &a.quickSelected
+			state.Key = func(i int) any { return matches[i] }
+			state.Label = func(i int) string { return matches[i] }
+			list := ui.List(c, state, len(matches), func(i int) {
 				path := matches[i]
 				b := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 8).Radius(5).Gap(8).Label(path).AlignItems(ui.Center).Justify(ui.Start)
 				b.Children(func() {
@@ -534,6 +534,9 @@ func (a *app) snapshot() workspace.Session {
 		s.Target = a.connection.Target
 		s.Binary = a.connection.Binary
 		s.Port = a.connection.Port
+		s.ConnectionAuth = a.connection.Auth
+		s.KeyPath = a.connection.KeyPath
+		s.DockerHost = a.connection.DockerHost
 	}
 	for _, f := range a.tabs {
 		if f.state != nil {
@@ -762,6 +765,7 @@ func (a *app) symbolQuickOpen(c *ui.Context, p palette, parts quickQueryParts) {
 	if a.quickQuery != a.quickShown {
 		a.quickShown = a.quickQuery
 		a.quickSelected = 0
+		a.quickSymbolList = ui.ListState{}
 	}
 	if a.quickSelected >= len(matches) {
 		a.quickSelected = max(0, len(matches)-1)
@@ -778,12 +782,11 @@ func (a *app) symbolQuickOpen(c *ui.Context, p palette, parts quickQueryParts) {
 				}
 				ui.Text(c, "文件："+name).FontSize(11).TextColor(p.muted).Grow(1).SingleLine().Ellipsis("…")
 			})
-			state := ui.ListState{
-				Selected: &a.quickSelected,
-				Key:      func(i int) any { return matches[i].Path + "|" + matches[i].Name },
-				Label:    func(i int) string { return matches[i].Name },
-			}
-			list := ui.List(c, &state, len(matches), func(i int) {
+			state := &a.quickSymbolList
+			state.Selected = &a.quickSelected
+			state.Key = func(i int) any { return matches[i].Path + "|" + matches[i].Name }
+			state.Label = func(i int) string { return matches[i].Name }
+			list := ui.List(c, state, len(matches), func(i int) {
 				symbol := matches[i]
 				b := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8).Gap(6).Radius(5).Label(symbol.Name)
 				if b.Hovered() {

@@ -63,6 +63,18 @@ func (a *app) zoomReset() {
 
 // nextTab and prevTab go to the tab beside the one that is open.
 func (a *app) nextTab() {
+	if a.split && a.focusPane == 1 {
+		if len(a.rightTabs) > 0 {
+			a.focusPaneTab(1, (a.rightSelected+1)%len(a.rightTabs))
+		}
+		return
+	}
+	if a.split && a.focusPane == 0 && a.leftTabs != nil {
+		if len(a.leftTabs) > 0 {
+			a.focusPaneTab(0, (a.leftSelected+1)%len(a.leftTabs))
+		}
+		return
+	}
 	if len(a.tabs) == 0 {
 		return
 	}
@@ -74,6 +86,18 @@ func (a *app) nextTab() {
 }
 
 func (a *app) prevTab() {
+	if a.split && a.focusPane == 1 {
+		if len(a.rightTabs) > 0 {
+			a.focusPaneTab(1, (a.rightSelected-1+len(a.rightTabs))%len(a.rightTabs))
+		}
+		return
+	}
+	if a.split && a.focusPane == 0 && a.leftTabs != nil {
+		if len(a.leftTabs) > 0 {
+			a.focusPaneTab(0, (a.leftSelected-1+len(a.leftTabs))%len(a.leftTabs))
+		}
+		return
+	}
 	if len(a.tabs) == 0 {
 		return
 	}
@@ -165,6 +189,7 @@ func (a *app) removeTabs(dropping []*fileTab) {
 		delete(a.stamps, f.path)
 		a.lspDidClose(f)
 	}
+	a.removePaneTabs(doomed)
 	active := a.active()
 	kept := make([]*fileTab, 0, len(a.tabs)-len(dropping))
 	for _, f := range a.tabs {
@@ -187,6 +212,9 @@ func (a *app) removeTabs(dropping []*fileTab) {
 		a.selected = len(kept) - 1
 	case a.selected < 0:
 		a.selected = 0
+	}
+	if a.leftTabs != nil && a.leftSelected >= 0 && a.leftSelected < len(a.leftTabs) {
+		a.selected = a.globalTabIndex(a.leftTabs[a.leftSelected].path)
 	}
 	if a.split && (a.splitPath == "" || a.splitIndex() < 0) {
 		// The right pane's file is gone: it shows nothing rather than a

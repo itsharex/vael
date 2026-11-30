@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,13 +17,15 @@ import (
 // Version is the version of the core and of the app that speaks with it.
 // It changes with the core's behavior, so that a remote one is replaced
 // when it is older.
-const Version = "0.8.2"
+const Version = "0.8.3"
 
 // Connection describes how to reach the machine the core runs on. The
-// secrets belong to SSH, WSL and Docker, not to the editor's settings.
+// credentials are kept outside the editor's saved settings.
 type Connection struct {
 	Kind, Target, Root, Binary string
 	Port                       int
+	Auth, KeyPath, Password    string
+	DockerHost                 string
 }
 
 // Command is a program to run, with its arguments.
@@ -49,7 +52,18 @@ func (c Connection) Validate() error {
 		return fmt.Errorf("请输入有效的目标名称")
 	}
 	if c.Kind == KindSSH && strings.ContainsAny(c.Target, " \t") {
-		return fmt.Errorf("SSH 目标应为配置别名或 user@host")
+		return fmt.Errorf("SSH 目标应为 user@host")
+	}
+	if c.Kind == KindSSH {
+		if c.Auth != "" && c.Auth != "key" && c.Auth != "password" {
+			return fmt.Errorf("SSH 认证方式无效")
+		}
+		if c.Auth == "password" && c.Password == "" {
+			return fmt.Errorf("请输入 SSH 密码")
+		}
+	}
+	if strings.ContainsAny(c.KeyPath+c.DockerHost, "\r\n\x00") {
+		return fmt.Errorf("连接设置包含无效字符")
 	}
 	if !strings.HasPrefix(c.Root, "/") || strings.ContainsRune(c.Root, 0) {
 		return fmt.Errorf("目标项目需要 Linux/Unix 绝对路径")
@@ -196,6 +210,36 @@ type HostInfo struct {
 // Probe asks the host what it is, as Lapce does before it chooses the
 // program to send it.
 func (c Connection) Probe(ctx context.Context) (HostInfo, error) {
+	if c.Kind == KindDocker {
+		out, err := c.runDocker(ctx, "uname -s; uname -m", nil)
+		if err != nil {
+			return HostInfo{}, err
+		}
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		info := HostInfo{}
+		if len(lines) > 0 {
+			info.Platform = strings.ToLower(strings.TrimSpace(lines[0]))
+		}
+		if len(lines) > 1 {
+			info.Arch = strings.ToLower(strings.TrimSpace(lines[1]))
+		}
+		return info, nil
+	}
+	if c.Kind == KindSSH && c.Auth != "" {
+		out, err := c.runSSH(ctx, "uname -s; uname -m", nil)
+		if err != nil {
+			return HostInfo{}, err
+		}
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		info := HostInfo{}
+		if len(lines) > 0 {
+			info.Platform = strings.ToLower(strings.TrimSpace(lines[0]))
+		}
+		if len(lines) > 1 {
+			info.Arch = strings.ToLower(strings.TrimSpace(lines[1]))
+		}
+		return info, nil
+	}
 	command, err := c.hostCommand("uname -s; uname -m")
 	if err != nil {
 		return HostInfo{}, err
@@ -223,6 +267,50 @@ func (c Connection) CorePath() string { return c.corePath() }
 // Lapce sends its proxy.
 func (c Connection) EnsureCore(ctx context.Context, local string) (string, error) {
 	path := c.CorePath()
+	if c.Kind == KindDocker {
+		out, err := c.runDocker(ctx, shellPath(path)+" --version", nil)
+		if err == nil && strings.TrimSpace(out) == "vael-core "+Version {
+			return path, nil
+		}
+		installed, installErr := c.installDockerCore(ctx, local)
+		if installErr != nil {
+			if err != nil {
+				return path, fmt.Errorf("目标环境中没有可用的核心（%s）：%w\n%s", path, installErr, strings.TrimSpace(out))
+			}
+			return path, fmt.Errorf("Docker 容器中的核心版本不匹配，自动安装失败：%w", installErr)
+		}
+		out, err = c.runDocker(ctx, shellPath(installed)+" --version", nil)
+		if err != nil || strings.TrimSpace(out) != "vael-core "+Version {
+			return path, fmt.Errorf("核心已上传，但无法在 Docker 容器中运行：%v %s", err, strings.TrimSpace(out))
+		}
+		return path, nil
+	}
+	if c.Kind == KindSSH && c.Auth != "" {
+		out, err := c.runSSH(ctx, shellPath(path)+" --version", nil)
+		if err == nil && strings.TrimSpace(out) == "vael-core "+Version {
+			return path, nil
+		}
+		if local == "" {
+			if err != nil {
+				return path, fmt.Errorf("远端核心不可用：%w", err)
+			}
+			return path, fmt.Errorf("远端核心版本不匹配：%s", strings.TrimSpace(out))
+		}
+		file, openErr := os.Open(local)
+		if openErr != nil {
+			return path, openErr
+		}
+		defer file.Close()
+		install := fmt.Sprintf("mkdir -p %s && cat > %s && chmod +x %s", shellPath(filepath.Dir(path)), shellPath(path), shellPath(path))
+		if _, err := c.runSSH(ctx, install, file); err != nil {
+			return path, fmt.Errorf("上传核心失败：%w", err)
+		}
+		out, err = c.runSSH(ctx, shellPath(path)+" --version", nil)
+		if err != nil || strings.TrimSpace(out) != "vael-core "+Version {
+			return path, fmt.Errorf("核心已上传，但无法在目标环境运行：%v %s", err, out)
+		}
+		return path, nil
+	}
 	if c.Kind != KindSSH {
 		// WSL and Docker have a core of their own: the editor only asks
 		// whether it is there.
@@ -278,32 +366,49 @@ func (c Connection) upload(ctx context.Context, local, remote string) error {
 
 // Connect starts the core on the host and talks with it.
 func Connect(ctx context.Context, c Connection) (*Client, error) {
-	command, err := c.CoreCommand()
-	if err != nil {
+	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(command.Program, command.Args...)
+	var stream *Stream
+	var err error
 	stderr := &tailBuffer{}
-	cmd.Stderr = stderr
-	input, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+	if c.Kind == KindDocker {
+		stream, err = c.dockerCoreStream(ctx)
+		if err != nil {
+			return nil, err
+		}
+	} else if c.Kind == KindSSH && c.Auth != "" {
+		stream, stderr, err = c.sshCoreStream(ctx)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		command, commandErr := c.CoreCommand()
+		if commandErr != nil {
+			return nil, commandErr
+		}
+		cmd := exec.Command(command.Program, command.Args...)
+		cmd.Stderr = stderr
+		input, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, err
+		}
+		output, err := cmd.StdoutPipe()
+		if err != nil {
+			input.Close()
+			return nil, err
+		}
+		if err = cmd.Start(); err != nil {
+			input.Close()
+			output.Close()
+			return nil, err
+		}
+		stream = NewStream(input, output, func() error {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return nil
+		})
 	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
-		return nil, err
-	}
-	if err = cmd.Start(); err != nil {
-		input.Close()
-		output.Close()
-		return nil, err
-	}
-	stream := NewStream(input, output, func() error {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil
-	})
 	client := NewClient(stream)
 	handshake, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -333,6 +438,20 @@ func Connect(ctx context.Context, c Connection) (*Client, error) {
 		return nil, fmt.Errorf("远端核心过旧（缺少 %s）：重新连接会自动上传新核心", strings.Join(missing, ", "))
 	}
 	return client, nil
+}
+
+// TerminalConn opens an interactive shell through the configured Go transport.
+func (c Connection) TerminalConn(ctx context.Context) (io.ReadWriteCloser, error) {
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if c.Kind == KindDocker {
+		return c.dockerTerminal(ctx)
+	}
+	if c.Kind == KindSSH && c.Auth != "" {
+		return c.sshTerminal(ctx)
+	}
+	return nil, fmt.Errorf("当前连接方式暂不支持内嵌远程终端")
 }
 
 // LocalCorePath is the core that sits beside the editor, if there is one.

@@ -20,6 +20,8 @@ type SavedSearch struct {
 }
 type Session struct {
 	ConnectionKind, Target, Binary string
+	ConnectionAuth, KeyPath        string
+	DockerHost                     string
 	Port                           int
 	Root                           string
 	Files                          []OpenFile

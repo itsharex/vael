@@ -134,7 +134,7 @@ func (a *app) openHistorySession(session acpSessionInfo) {
 	if updated == "" {
 		updated = time.Now().Format(time.RFC3339)
 	}
-	tab := &chatTab{id: a.nextChatID(), title: title, titled: titled, renamed: meta.Title != "",
+	tab := &chatTab{id: a.nextChatID(), title: title, agent: a.chosenAgentName(), titled: titled, renamed: meta.Title != "",
 		updated: updated, state: state}
 	a.chatTabs = append(a.chatTabs, tab)
 	a.sortChatTabs()

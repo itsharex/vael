@@ -72,6 +72,20 @@ func (a *app) agentLogo() *ui.SVG {
 	return agentIcon
 }
 
+// agentTabLogo is the icon of the agent that owns a conversation tab.
+func (a *app) agentTabLogo(tab *chatTab) *ui.SVG {
+	if tab != nil && tab.agent != "" {
+		if agent := a.agents.Chosen(tab.agent); agent != nil {
+			if svg := a.agentSVG(*agent); svg != nil {
+				return svg
+			}
+		}
+	} else if svg := a.currentAgentSVG(); svg != nil {
+		return svg
+	}
+	return agentIcon
+}
+
 // agentIconPath is where an icon is kept, by the hash of its address.
 func (a *app) agentIconPath(key string) string {
 	if a.agentsPath == "" {
