@@ -2,6 +2,7 @@ name: Build and publish plugins
 
 on:
   push:
+    branches: [main]
     paths:
       - "plugins/**"
   workflow_dispatch:
