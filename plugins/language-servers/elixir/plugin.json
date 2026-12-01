@@ -1,0 +1,23 @@
+{
+  "name": "elixir",
+  "version": "0.1.0",
+  "description": "Elixir LSP：ElixirLS（需要 Elixir、Erlang/OTP 与 elixir-ls）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "elixir",
+        "name": "ElixirLS",
+        "command": "elixir-ls",
+        "extensions": [
+          ".ex",
+          ".exs"
+        ],
+        "install": {
+          "label": "mix escript.install github elixir-lsp/elixir-ls",
+          "command": "mix escript.install github elixir-lsp/elixir-ls"
+        }
+      }
+    ]
+  }
+}

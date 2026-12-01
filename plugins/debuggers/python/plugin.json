@@ -1,0 +1,44 @@
+{
+  "name": "debugpy",
+  "version": "0.1.0",
+  "description": "Python DAP：debugpy（需要 Python 与 pip install debugpy）。",
+  "api": 1,
+  "contributes": {
+    "debuggers": [
+      {
+        "type": "python",
+        "label": "Python (debugpy)",
+        "languages": [
+          "python"
+        ],
+        "extensions": [
+          ".py",
+          ".pyi"
+        ],
+        "command": "python",
+        "args": [
+          "-m",
+          "debugpy.adapter",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "%d"
+        ],
+        "install": {
+          "label": "python -m pip install debugpy",
+          "command": "python -m pip install debugpy"
+        },
+        "configurations": [
+          {
+            "name": "调试当前 Python 文件",
+            "type": "python",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+          }
+        ]
+      }
+    ]
+  }
+}

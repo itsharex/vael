@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +20,7 @@ import (
 // Version is the version of the core and of the app that speaks with it.
 // It changes with the core's behavior, so that a remote one is replaced
 // when it is older.
-const Version = "0.9.1"
+const Version = "0.9.2"
 
 // Connection describes how to reach the machine the core runs on. The
 // credentials are kept outside the editor's saved settings.
@@ -201,6 +202,50 @@ func (c Connection) TerminalCommand() (Command, error) {
 		return Command{"wsl.exe", append(args, "--cd", c.Root, "--exec", "/bin/sh", "-l")}, nil
 	}
 	return Command{}, errors.New("未知的连接方式")
+}
+
+// AgentCommand runs an ACP agent in the connected project's environment while
+// keeping its stdio attached to the local editor process.
+func (c Connection) AgentCommand(command string, env map[string]string) (Command, error) {
+	if err := c.Validate(); err != nil {
+		return Command{}, err
+	}
+	if strings.TrimSpace(command) == "" {
+		return Command{}, errors.New("Agent 启动命令为空")
+	}
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var script strings.Builder
+	script.WriteString("cd " + QuoteShell(c.Root) + " && ")
+	for _, key := range keys {
+		if key == "" || strings.ContainsAny(key, "=\x00\r\n") {
+			return Command{}, fmt.Errorf("Agent 环境变量名称无效: %q", key)
+		}
+		script.WriteString("export " + key + "=" + QuoteShell(env[key]) + " && ")
+	}
+	script.WriteString("exec " + command)
+	shell := script.String()
+	switch c.Kind {
+	case KindSSH:
+		args := append([]string{"-T"}, sshArgs()...)
+		if c.Port > 0 {
+			args = append(args, "-p", fmt.Sprintf("%d", c.Port))
+		}
+		return Command{"ssh", append(args, c.Target, "exec /bin/sh -lc "+QuoteShell(shell))}, nil
+	case KindDocker:
+		return Command{"docker", []string{"exec", "-i", "--workdir", c.Root, "--", c.Target, "/bin/sh", "-lc", shell}}, nil
+	case KindWSL:
+		args := []string{}
+		if c.Target != "" {
+			args = append(args, "--distribution", c.Target)
+		}
+		return Command{"wsl.exe", append(args, "--cd", c.Root, "--exec", "/bin/sh", "-lc", script.String())}, nil
+	default:
+		return Command{}, errors.New("未知的连接方式")
+	}
 }
 
 // HostInfo is what the host is: its system and its processor.

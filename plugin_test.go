@@ -11,6 +11,10 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+func userPlugins(a *app) []*plugin {
+	return a.plugins
+}
+
 // writePlugin puts a plugin into a directory of its own, and returns the
 // directory of all of them.
 func writePlugin(t *testing.T, dir, name, manifest, program string) {
@@ -44,11 +48,12 @@ func TestAPluginBringsItsCommands(t *testing.T) {
 		}`)
 	a.pluginsDir = dir
 	a.loadPlugins()
-	if len(a.plugins) != 1 {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
-	if a.plugins[0].err != "" {
-		t.Fatalf("the plugin did not load: %s", a.plugins[0].err)
+	if plugins[0].err != "" {
+		t.Fatalf("the plugin did not load: %s", plugins[0].err)
 	}
 	commands := a.pluginCommands()
 	if len(commands) != 1 || commands[0].title != "插件：统计字数" {
@@ -80,8 +85,9 @@ func TestAPluginNeedsTheCapabilityItDeclared(t *testing.T) {
 		}`)
 	a.pluginsDir = dir
 	a.loadPlugins()
-	if len(a.plugins) != 1 || a.plugins[0].err != "" {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 || plugins[0].err != "" {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
 	commands := a.pluginCommands()
 	if len(commands) != 1 {
@@ -165,8 +171,9 @@ func TestAPluginCannotRunAFileOutsideItsFolder(t *testing.T) {
 		`export function run(r) { return "{}" }`)
 	a.pluginsDir = dir
 	a.loadPlugins()
-	if len(a.plugins) != 1 || a.plugins[0].err == "" {
-		t.Fatalf("the plugin was loaded: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 || plugins[0].err == "" {
+		t.Fatalf("the plugin was loaded: %+v", plugins)
 	}
 	if len(a.pluginCommands()) != 0 {
 		t.Fatal("the plugin of another folder brought commands")
@@ -213,10 +220,11 @@ func TestAPluginThatDoesNotFitIsNotLoaded(t *testing.T) {
 		`export function run(request) { return "{}" }`)
 	a.pluginsDir = dir
 	a.loadPlugins()
-	if len(a.plugins) != 2 {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 2 {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
-	for _, item := range a.plugins {
+	for _, item := range plugins {
 		if item.err == "" {
 			t.Fatalf("the plugin %s was loaded", item.manifest.Name)
 		}

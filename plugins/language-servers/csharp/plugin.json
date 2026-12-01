@@ -1,0 +1,23 @@
+{
+  "name": "csharp",
+  "version": "0.1.0",
+  "description": "C# LSP：csharp-ls（需要 .NET SDK 与 csharp-ls）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "csharp",
+        "name": "csharp-ls",
+        "command": "csharp-ls",
+        "extensions": [
+          ".cs",
+          ".csx"
+        ],
+        "install": {
+          "label": "dotnet tool install --global csharp-ls",
+          "command": "dotnet tool install --global csharp-ls"
+        }
+      }
+    ]
+  }
+}

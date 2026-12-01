@@ -97,6 +97,9 @@ func (a *app) writeFile(tab *fileTab) {
 					tab.state.Buffer.MarkSaved()
 				}
 				a.refreshGit()
+				if strings.HasSuffix(strings.ReplaceAll(tab.path, `\`, "/"), "/"+launchJSON) {
+					a.loadDAPConfigs()
+				}
 			}
 		})
 	}()

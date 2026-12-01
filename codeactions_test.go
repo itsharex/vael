@@ -61,7 +61,7 @@ func TestTheCodeActionsListAndApply(t *testing.T) {
 	a.openFile(path)
 	pumpUntil(t, queue, func() bool { return a.tabOf(path) != nil })
 	tab := a.tabOf(path)
-	pumpUntil(t, queue, func() bool { return len(tab.state.Diagnostics()) > 0 })
+	pumpLSPDiagnostics(t, queue, a, tab)
 
 	a.quickFixes()
 	pumpUntil(t, queue, func() bool { return a.actions != nil })
@@ -103,7 +103,7 @@ func TestTheReferencesListAndOpen(t *testing.T) {
 	a.openFile(path)
 	pumpUntil(t, queue, func() bool { return a.tabOf(path) != nil })
 	tab := a.tabOf(path)
-	pumpUntil(t, queue, func() bool { return len(tab.state.Diagnostics()) > 0 })
+	pumpLSPDiagnostics(t, queue, a, tab)
 
 	a.findReferences()
 	pumpUntil(t, queue, func() bool { return a.refs != nil })

@@ -650,7 +650,7 @@ func (a *app) restoreFiles(s workspace.Session) {
 				continue
 			}
 			b := editor.NewBuffer(text)
-			b.SetLanguage(editor.LanguageFor(file.Path))
+			b.SetLanguage(a.languageForFile(file.Path))
 			state := &editor.State{Buffer: b, KeepScrollbars: true}
 			cursor := max(0, min(file.Cursor, len(text)))
 			state.Select(cursor, cursor)

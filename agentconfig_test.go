@@ -186,13 +186,18 @@ func TestTheAgentPanelDrawsThoughtsToolsAndCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("先看看文件。\n再决定怎么改。"); !ok {
+	tt.Frame()
+	if a.agentLines[0].Collapsed {
+		t.Fatal("the thought remained collapsed")
+	}
+	if _, ok := tt.Find("先看看文件。 再决定怎么改。"); !ok {
 		t.Fatalf("the thought did not open: %v", tt.Texts())
 	}
 	// The tool's detail folds too.
 	if err := tt.Click("读取 main.go"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("main.go: 3 行"); ok {
 		t.Fatalf("the tool's detail did not fold: %v", tt.Texts())

@@ -256,14 +256,23 @@ func (a *app) connectionDialog(c *ui.Context, p palette) {
 				} else if len(a.dockerContainers) == 0 {
 					ui.Text(c, "没有运行中的容器").FontSize(11).TextColor(p.muted)
 				} else {
-					ui.Column(c).FillWidth().Gap(3).Children(func() {
-						for _, item := range a.dockerContainers {
-							label := item.Name + "  ·  " + item.ID + "  ·  " + item.Image
-							if quietRow(c, label, config.Target == item.ID || config.Target == item.Name, p).FillWidth().Clicked() && !a.connecting {
-								config.Target = item.ID
+					options := make([]string, 0, len(a.dockerContainers))
+					selected := ""
+					for _, item := range a.dockerContainers {
+						label := item.Name + "  ·  " + item.ID + "  ·  " + item.Image
+						options = append(options, label)
+						if config.Target == item.ID || config.Target == item.Name {
+							selected = label
+						}
+					}
+					if ui.Select(c, &selected, options).FillWidth().Label("运行中的容器").Disabled(a.connecting).Changed() {
+						for i, label := range options {
+							if label == selected {
+								config.Target = a.dockerContainers[i].ID
+								break
 							}
 						}
-					})
+					}
 				}
 			}
 			ui.Text(c, "目标环境中的项目绝对路径").FontSize(12).TextColor(p.muted)

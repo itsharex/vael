@@ -15,6 +15,7 @@ import (
 func testDispatchApp(t *testing.T) (*app, chan func()) {
 	t.Helper()
 	a := newApp()
+	a.loadPlugins()
 	queue := make(chan func(), 64)
 	a.dispatch = func(fn func()) { queue <- fn }
 	t.Cleanup(a.shutdown)

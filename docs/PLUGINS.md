@@ -8,7 +8,7 @@ Vael 要能扩展：加命令、改文本、读项目、连语言服务器。这
 
 M1 已在编辑器里跑起来了，代码在 [`plugin.go`](../plugin.go) 与 [`internal/workspace/plugins.go`](../internal/workspace/plugins.go)：
 
-- **插件目录**：`~/.config/vael/plugins/<名字>/plugin.json` + 插件代码；清单声明 `api`（当前 1）、`runtime`（当前 `js`）、`main`、`capabilities` 与 `contributes.commands`。版本、运行时、命令不全的清单一律不加载，错误显示在设置里。
+- **插件目录与 ID**：用户安装的插件放在 `~/.config/vael/plugins/<ID>/plugin.json` 与插件代码；清单的 `name` 是全局唯一 ID。仓库插件按 `language-servers/`、`debuggers/`、`themes/`、`icon-themes/`、`languages/`、`commands/` 分类存放，目录名与 ID 相互独立。清单声明 `api`（当前 1）、`runtime`（当前 `js`）、`main`、`capabilities` 与贡献点；无效清单会显示在设置里。
 - **运行时**：JavaScript 用 [moejs](https://github.com/MoeForge/moejs)（纯 Go、可中断、带内存限额）；每次调用限时 2 秒、限内存 64 MiB，超时的插件被中断，编辑器不会被卡住。
 - **宿主 API**（按能力授权，没声明的能力调用即报错）：
   | API | 能力 | 做什么 |
@@ -24,10 +24,11 @@ M1 已在编辑器里跑起来了，代码在 [`plugin.go`](../plugin.go) 与 [`
   - **JavaScript 插件**：`export function run(request)`，宿主把 `vael.notify`／`vael.replace`／`vael.storage` 装成全局函数，插件可以在计算时说话。
   - **wasm 插件**：模块导出 `vael_alloc(size)`（给宿主一块地方写请求）、`vael_run(ptr, size)`（跑命令，答案的高 32 位是位置、低 32 位是长度）与 `memory`；宿主把 JSON 写进它的内存，读回它的答案。wasm 插件没有宿主函数，能力通过答案里的动作体现。沙箱限内存 64 MiB，超时（默认 2 秒）即关闭沙箱，死循环的插件也停得下。Rust 的例子见 [`experiments/plugins/plugin`](../experiments/plugins/plugin)。
 - **主题与图标主题也是插件**：像 Zed 的扩展一样，主题只是数据，不需要运行代码。清单里写 `contributes.themes`（`id`／`name`／`family`／`dark`／`colors`，颜色用 `#rrggbb`，键是 `wash`、`card`、`text`、`muted`、`edge`、`accent`、`selected`、`warn`、`success`、`danger`）和 `contributes.iconThemes`（`id`／`name`／`marks`，mark 按扩展名给 `text` 或 `icon` 名，加 `tone`：`muted`／`accent`／`success`／`warn`／`danger`）。同一个 `family` 的深浅主题会被 `⌘/Ctrl+Shift+L` 一起切换；主题随会话保留。示例见 [`examples/plugins/midnight`](../examples/plugins/midnight)。
+- **语法也是插件**：`contributes.languages` 可声明文件扩展名和文件名、行/块注释、字符串定界符、关键字/类型/常量，以及按顺序匹配的正则规则。规则 scope 支持 `keyword`、`type`、`function`、`variable`、`property`、`constant`、`number`、`string`、`escape`、`regexp`、`comment`、`operator`、`punctuation`、`tag`、`attribute`、`meta`。语法由宿主的 tokenizer 执行，不运行插件代码；已安装的语法优先于内置文件类型识别。Dotenv 示例见 [`plugins/languages/dotenv`](../plugins/languages/dotenv)，主题和图标市场包见 [`plugins/themes/github`](../plugins/themes/github) 与 [`plugins/icon-themes/glyphs`](../plugins/icon-themes/glyphs)。
 - **调试器也是插件**（M5）：清单里写 `contributes.debuggers`，不需要代码，和主题一样只是数据。每一项是**一个调试器类型**（就是 `launch.json` 里的 `type`，如 `go`），编辑器用它启动调试适配器、安装它的工具、给出它的默认配置：
   | 字段 | 说明 |
   | --- | --- |
-  | `type` | `launch.json` 里的类型，如 `go`；与编辑器自带的同类型时**插件优先** |
+| `type` | `launch.json` 里的类型，如 `go`；与其他插件冲突时后加载的插件优先 |
   | `label` | 调试面板里显示的名字，如 `Go (Delve)` |
   | `languages` | 它调试的语言（第一个用于按文件找调试器） |
   | `command` / `args` | 启动适配器的程序与参数（`args` 里的 `%d` 是编辑器挑选的端口，例如 `dlv dap --listen=127.0.0.1:%d`） |

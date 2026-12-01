@@ -74,6 +74,12 @@ type shellTab struct {
 	term *terminal.Terminal
 	name string
 }
+type remoteProjectPicker struct {
+	path    string
+	entries []workspace.Entry
+	loading bool
+	err     string
+}
 type namePrompt struct {
 	name      string
 	directory bool
@@ -85,6 +91,7 @@ type confirmation struct {
 type chatRenamePrompt struct {
 	tab     *chatTab
 	session string
+	agent   string
 	value   string
 }
 type pluginURLPrompt struct {
@@ -130,6 +137,7 @@ type app struct {
 	projectMenuOpen                  bool
 	projectPrompt                    *projectPrompt
 	projectOpenPrompt                *projectOpenPrompt
+	remoteProjectPicker              *remoteProjectPicker
 	clonePrompt                      *clonePrompt
 	branchMenuOpen                   bool
 	branchLocalOpen                  bool
@@ -256,6 +264,7 @@ type app struct {
 	pluginsDir                       string
 	pluginThemes                     []uiTheme
 	pluginIconThemes                 []workspace.PluginIconTheme
+	pluginSyntax                     []*pluginSyntax
 	pluginViews                      map[string][]pluginNode
 	pluginPanelPlugin                string
 	pluginPanelDemo                  bool
@@ -268,6 +277,8 @@ type app struct {
 	pluginStorePath                  string
 	pluginStoreLoading               bool
 	pluginStoreErr                   string
+	pluginStoreQuery                 string
+	lspInstallBusy                   string
 	agentChosen                      string
 	agentSettingsSelected            string
 	agentMenuOpen                    bool
@@ -333,6 +344,11 @@ type app struct {
 	toolsDir                         string
 	debugInstallOpen                 bool
 	debugInstallBusy                 string
+	environmentInfo                  core.Info
+	dapToolInstalled                 map[string]bool
+	dapConfigRoot                    string
+	dapConfigCache                   []dapConfig
+	dapConfigLoading                 bool
 	settingsSection                  string
 	settingsQuery                    string
 	settingsShown                    int
@@ -349,10 +365,13 @@ type app struct {
 	forkPending                      string
 	forkUpdates                      []acpUpdate
 	agentSessions                    []acpSessionInfo
+	agentAvailableSessions           []acpSessionInfo
+	agentActiveName                  string
 	agentSessionsLoaded              bool
 	agentHistoryOpen                 bool
 	agentHistoryLoading              bool
 	agentHistoryErr                  string
+	agentImportOpen                  bool
 	agentLoading                     bool
 	agentModes                       []acpMode
 	agentIcons                       map[string]*ui.SVG
@@ -393,6 +412,7 @@ type app struct {
 	registryQuery                    string
 	registryStatus                   map[string]string
 	registryHas                      map[string]bool
+	registryChecking                 bool
 	registryRun                      int
 	treeScroll                       ui.ScrollState
 	branchFrom, branchName           string
@@ -464,6 +484,14 @@ func (a *app) requireProject() bool {
 	return true
 }
 func (a *app) chooseProject() {
+	a.chooseProjectInEnvironment(a.connection)
+}
+
+func (a *app) chooseProjectInEnvironment(connection *core.Connection) {
+	if connection != nil {
+		a.openRemoteProjectPicker()
+		return
+	}
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "打开项目", Directory: true})
 		a.update(func() {
@@ -471,13 +499,27 @@ func (a *app) chooseProject() {
 			if len(paths) == 0 {
 				return
 			}
-			a.chooseProjectWindow(paths[0])
+			a.chooseProjectWindow(paths[0], nil)
 		})
 	}()
 }
 func (a *app) openProject(root string, discard ...bool) {
+	a.openProjectInEnvironment(root, a.connection != nil, discard...)
+}
+
+func (a *app) openProjectLocal(root string, discard ...bool) {
+	a.openProjectInEnvironment(root, false, discard...)
+}
+
+func (a *app) openProjectInEnvironment(root string, remote bool, discard ...bool) {
+	if remote && a.connection != nil {
+		connection := *a.connection
+		connection.Root = root
+		a.connectEnvironment(connection, discard...)
+		return
+	}
 	if a.dirty() && len(discard) == 0 {
-		a.confirm = &confirmation{"切换项目？", "切换项目将关闭所有文件并丢弃未保存的修改。", func() { a.openProject(root, true) }}
+		a.confirm = &confirmation{"切换项目？", "切换项目将关闭所有文件并丢弃未保存的修改。", func() { a.openProjectInEnvironment(root, remote, true) }}
 		return
 	}
 	version, ctx := a.beginConnection()
@@ -501,7 +543,7 @@ func (a *app) openProject(root string, discard ...bool) {
 			}
 			if a.newEditsSince(edits) {
 				_ = backend.Close()
-				a.confirm = &confirmation{"切换项目？", "打开过程中有新的编辑，继续切换将丢弃这些修改。", func() { a.openProject(root, true) }}
+				a.confirm = &confirmation{"切换项目？", "打开过程中有新的编辑，继续切换将丢弃这些修改。", func() { a.openProjectInEnvironment(root, remote, true) }}
 				return
 			}
 			a.useProject(backend, nil, info.Path)
@@ -517,6 +559,10 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 		_ = a.backend.Close()
 	}
 	a.backend, a.connection = backend, connection
+	a.environmentInfo = core.Info{}
+	a.dapToolInstalled = map[string]bool{}
+	a.registryHas = map[string]bool{}
+	a.registryChecking = true
 	a.disconnected, a.connectionError = false, ""
 	if a.indexCancel != nil {
 		a.indexCancel()
@@ -564,6 +610,9 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 		a.win.SetTitle(filepath.Base(root) + " — Vael")
 	}
 	a.loadDir(root)
+	a.loadDAPConfigs()
+	a.refreshDAPToolStates()
+	a.refreshRegistryTools()
 	a.refreshGit()
 	a.refreshIndex()
 	a.rememberEnvironment()
@@ -713,7 +762,7 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 				}
 			}
 			b := editor.NewBuffer(text)
-			b.SetLanguage(editor.LanguageFor(path))
+			b.SetLanguage(a.languageForFile(path))
 			font := a.editorFont()
 			tab := &fileTab{path: path, original: text, preview: preview,
 				state: &editor.State{Buffer: b, KeepScrollbars: true, Font: font}}
@@ -965,8 +1014,8 @@ func (a *app) openDiff(change workspace.Change, staged bool) {
 				return
 			}
 			before, after := editor.NewBuffer(old), editor.NewBuffer(next)
-			before.SetLanguage(editor.LanguageFor(change.Path))
-			after.SetLanguage(editor.LanguageFor(change.Path))
+			before.SetLanguage(a.languageForFile(change.Path))
+			after.SetLanguage(a.languageForFile(change.Path))
 			label := "工作区"
 			if staged {
 				label = "已暂存"

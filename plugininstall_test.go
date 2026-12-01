@@ -78,8 +78,9 @@ func TestAPluginPackageIsInstalled(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.pluginsDir, "wordcount", "plugin.js")); err != nil {
 		t.Fatalf("the plugin is not in its place: %v", err)
 	}
-	if len(a.plugins) != 1 || a.plugins[0].err != "" {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 || plugins[0].err != "" {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
 	commands := a.pluginCommands()
 	if len(commands) != 1 {
@@ -104,8 +105,9 @@ func TestAPluginPackageOfTarIsInstalled(t *testing.T) {
 	if err := a.installPluginPackage(package_, "wordcount.tar.gz"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.plugins) != 1 || a.plugins[0].err != "" {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 || plugins[0].err != "" {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
 }
 
@@ -159,7 +161,7 @@ func TestAPluginIsUninstalled(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.pluginsDir, "wordcount")); !os.IsNotExist(err) {
 		t.Fatalf("the plugin is still there: %v", err)
 	}
-	if len(a.plugins) != 0 {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	if len(userPlugins(a)) != 0 {
+		t.Fatalf("the plugins: %+v", userPlugins(a))
 	}
 }

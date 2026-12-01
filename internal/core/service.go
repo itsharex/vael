@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"vael/internal/workspace"
@@ -14,6 +15,8 @@ import (
 type Info struct {
 	Protocol int
 	Home     string
+	OS       string
+	Arch     string
 	Features []string
 }
 type FileInfo struct {
@@ -57,6 +60,8 @@ type params struct {
 	Stream    uint64                     `json:"stream,omitempty"`
 	Port      int                        `json:"port,omitempty"`
 	Wait      int                        `json:"wait,omitempty"`
+	Data      []byte                     `json:"data,omitempty"`
+	Mode      uint32                     `json:"mode,omitempty"`
 }
 
 // Service runs the operations of the editor, with the permissions of the
@@ -79,8 +84,8 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 	switch method {
 	case "info":
 		home, err := os.UserHomeDir()
-		return Info{ProtocolVersion, home, []string{
-			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP, FeatureReadBytes, FeatureSearchOptions,
+		return Info{Protocol: ProtocolVersion, Home: home, OS: runtime.GOOS, Arch: runtime.GOARCH, Features: []string{
+			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP, FeatureReadBytes, FeatureWriteBytes, FeatureSearchOptions,
 		}}, err
 	case "stat":
 		info, err := os.Stat(p.Path)
@@ -110,6 +115,12 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 		return FileBytes{data, stamp}, nil
 	case "writefile":
 		return nil, fileError(workspace.WriteFile(p.Path, p.Text))
+	case "writebytes":
+		mode := os.FileMode(p.Mode)
+		if mode == 0 {
+			mode = 0o644
+		}
+		return nil, fileError(workspace.WriteBytes(p.Path, p.Data, mode))
 	case "save":
 		if err := workspace.Save(p.Path, p.Original, p.Text); err != nil {
 			return nil, saveError(err)

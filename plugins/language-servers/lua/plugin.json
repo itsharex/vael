@@ -1,0 +1,31 @@
+{
+  "name": "lua",
+  "version": "0.1.0",
+  "description": "Lua LSP：lua-language-server。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "lua",
+        "name": "Lua Language Server",
+        "command": "lua-language-server",
+        "extensions": [
+          ".lua"
+        ],
+        "install": {
+          "label": "通过系统包管理器安装 lua-language-server",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install lua-language-server"
+            },
+            {
+              "os": "windows",
+              "command": "scoop install lua-language-server"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

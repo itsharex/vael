@@ -1,0 +1,18 @@
+{
+  "name": "swift",
+  "version": "0.1.0",
+  "description": "Swift LSP：SourceKit-LSP（随 Swift 工具链提供）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "swift",
+        "name": "SourceKit-LSP",
+        "command": "sourcekit-lsp",
+        "extensions": [
+          ".swift"
+        ]
+      }
+    ]
+  }
+}

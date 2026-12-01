@@ -1,0 +1,23 @@
+{
+  "name": "pyright",
+  "version": "0.1.0",
+  "description": "Python LSP：Pyright。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "python",
+        "name": "Pyright",
+        "command": "pyright-langserver --stdio",
+        "extensions": [
+          ".py",
+          ".pyi"
+        ],
+        "install": {
+          "label": "npm install --global pyright",
+          "command": "npm install --global pyright"
+        }
+      }
+    ]
+  }
+}

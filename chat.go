@@ -212,7 +212,7 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 					}
 					ui.Text(c, tab.title).FontSize(10.5).TextColor(p.text).Grow(1).
 						MinWidth(0).SingleLine().Ellipsis("…")
-					if a.chatMetaOf(tab.state.session).Pinned {
+					if a.chatMetaOf(tab.state.session, tab.agent).Pinned {
 						ui.Icon(c, pinIcon).Size(8, 8).Shrink(0).TextColor(p.warn)
 					}
 					close := ui.ButtonBase(c).Size(14, 14).Shrink(0).Radius(3).Center().
@@ -237,11 +237,11 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 					}
 					if session := tab.state.session; session != "" {
 						label := "置顶对话"
-						if a.chatMetaOf(session).Pinned {
+						if a.chatMetaOf(session, tab.agent).Pinned {
 							label = "取消置顶"
 						}
 						if m.Item(label).Chosen() {
-							a.toggleChatPin(session)
+							a.toggleChatPin(session, tab.agent)
 						}
 					}
 					if m.Item("关闭对话").Chosen() {
@@ -298,9 +298,16 @@ func (a *app) renameChat() {
 		tab.title, tab.titled, tab.renamed = title, true, true
 	}
 	if session != "" {
-		meta := a.chatMetaOf(session)
+		agent := prompt.agent
+		if agent == "" {
+			agent = a.chosenAgentName()
+		}
+		if prompt.tab != nil && prompt.tab.agent != "" {
+			agent = prompt.tab.agent
+		}
+		meta := a.chatMetaOf(session, agent)
 		meta.Title = title
-		a.setChatMeta(session, meta)
+		a.setChatMeta(session, meta, agent)
 	}
 }
 

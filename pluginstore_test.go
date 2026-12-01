@@ -53,7 +53,7 @@ func TestThePluginStoreInstallsFromAnIndex(t *testing.T) {
 	if err := a.installPluginFromStore(entry); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.plugins) != 1 || a.installedVersion("wordcount") != "0.2.0" {
+	if len(userPlugins(a)) != 1 || a.installedVersion("wordcount") != "0.2.0" {
 		t.Fatalf("the installed plugin: %+v", a.plugins)
 	}
 	if len(a.pluginCommands()) != 1 {
@@ -99,7 +99,7 @@ func TestThePluginStoreRefusesABadPackage(t *testing.T) {
 	if err := a.installPluginFromStore(entry); err == nil {
 		t.Fatal("a package with the wrong sum was installed")
 	}
-	if len(a.plugins) != 0 {
+	if len(userPlugins(a)) != 0 {
 		t.Fatalf("the plugins: %+v", a.plugins)
 	}
 }

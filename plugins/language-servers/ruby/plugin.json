@@ -1,0 +1,24 @@
+{
+  "name": "ruby",
+  "version": "0.1.0",
+  "description": "Ruby LSP：Solargraph（需要 gem install solargraph）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "ruby",
+        "name": "Solargraph",
+        "command": "solargraph stdio",
+        "extensions": [
+          ".rb",
+          ".rake",
+          ".gemspec"
+        ],
+        "install": {
+          "label": "gem install solargraph",
+          "command": "gem install solargraph"
+        }
+      }
+    ]
+  }
+}

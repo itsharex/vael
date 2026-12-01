@@ -41,11 +41,12 @@ func TestAWasmPluginRuns(t *testing.T) {
 	a, queue := testDispatchApp(t)
 	a.pluginsDir = wasmPluginOf(t, "wordcount")
 	a.loadPlugins()
-	if len(a.plugins) != 1 {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
-	if a.plugins[0].err != "" {
-		t.Fatalf("the plugin did not load: %s", a.plugins[0].err)
+	if plugins[0].err != "" {
+		t.Fatalf("the plugin did not load: %s", plugins[0].err)
 	}
 	commands := a.pluginCommands()
 	if len(commands) != 1 {
@@ -75,7 +76,7 @@ func TestAWasmPluginThatLoopsIsStopped(t *testing.T) {
 		t.Fatalf("the commands of the plugin: %+v", commands)
 	}
 	// The plugin loops when the command says so.
-	a.plugins[0].manifest.Contributes.Commands[0].ID = "loop"
+	userPlugins(a)[0].manifest.Contributes.Commands[0].ID = "loop"
 	commands = a.pluginCommands()
 	commands[0].run()
 	pumpUntil(t, queue, func() bool { return a.message != "" })

@@ -1,0 +1,45 @@
+name: Build and publish plugins
+
+on:
+  push:
+    paths:
+      - "plugins/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Package plugins and build index
+        env:
+          PLUGIN_RELEASE_BASE: https://github.com/${{ github.repository }}/releases
+        run: python3 scripts/build_plugins.py . dist/plugins
+      - name: Publish plugin packages and index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          while IFS=$'\t' read -r tag asset title; do
+            [[ -n "$tag" ]] || continue
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" "dist/plugins/$asset" \
+                --title "$title" \
+                --notes "Vael plugin package. The repository plugin index contains its SHA-256 checksum."
+            else
+              gh release upload "$tag" "dist/plugins/$asset" --clobber
+            fi
+          done < dist/plugins/releases.tsv
+
+          if ! gh release view plugins-index >/dev/null 2>&1; then
+            gh release create plugins-index \
+              --title "Vael plugin index" \
+              --notes "Generated plugin catalog for Vael's plugin store."
+          fi
+          gh release upload plugins-index dist/plugins/plugins.json --clobber

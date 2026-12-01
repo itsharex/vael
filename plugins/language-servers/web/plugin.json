@@ -1,0 +1,63 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "description": "HTML、CSS、JSON 与 YAML LSP（需要 vscode-langservers-extracted 和 yaml-language-server）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "html",
+        "name": "HTML Language Server",
+        "command": "vscode-html-language-server --stdio",
+        "extensions": [
+          ".html",
+          ".htm"
+        ],
+        "install": {
+          "label": "npm install --global vscode-langservers-extracted",
+          "command": "npm install --global vscode-langservers-extracted"
+        }
+      },
+      {
+        "language": "css",
+        "name": "CSS Language Server",
+        "command": "vscode-css-language-server --stdio",
+        "extensions": [
+          ".css",
+          ".scss",
+          ".less"
+        ],
+        "install": {
+          "label": "npm install --global vscode-langservers-extracted",
+          "command": "npm install --global vscode-langservers-extracted"
+        }
+      },
+      {
+        "language": "json",
+        "name": "JSON Language Server",
+        "command": "vscode-json-language-server --stdio",
+        "extensions": [
+          ".json",
+          ".jsonc"
+        ],
+        "install": {
+          "label": "npm install --global vscode-langservers-extracted",
+          "command": "npm install --global vscode-langservers-extracted"
+        }
+      },
+      {
+        "language": "yaml",
+        "name": "YAML Language Server",
+        "command": "yaml-language-server --stdio",
+        "extensions": [
+          ".yaml",
+          ".yml"
+        ],
+        "install": {
+          "label": "npm install --global yaml-language-server",
+          "command": "npm install --global yaml-language-server"
+        }
+      }
+    ]
+  }
+}

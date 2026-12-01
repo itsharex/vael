@@ -1,0 +1,22 @@
+{
+  "name": "rust-analyzer",
+  "version": "0.1.0",
+  "description": "Rust LSP：rust-analyzer（需要 Rust 工具链）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "rust",
+        "name": "rust-analyzer",
+        "command": "rust-analyzer",
+        "extensions": [
+          ".rs"
+        ],
+        "install": {
+          "label": "rustup component add rust-analyzer",
+          "command": "rustup component add rust-analyzer"
+        }
+      }
+    ]
+  }
+}

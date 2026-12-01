@@ -1,0 +1,52 @@
+{
+  "name": "lldb",
+  "version": "0.1.0",
+  "description": "C++ DAP：LLVM lldb-dap（随 LLVM 或 Xcode 工具链提供）。",
+  "api": 1,
+  "contributes": {
+    "debuggers": [
+      {
+        "type": "lldb-dap",
+        "label": "C++ (LLDB)",
+        "languages": [
+          "cpp"
+        ],
+        "extensions": [
+          ".cc",
+          ".cpp",
+          ".cxx",
+          ".hpp",
+          ".hxx"
+        ],
+        "command": "lldb-dap",
+        "args": [
+          "--connection",
+          "listen://127.0.0.1:%d"
+        ],
+        "install": {
+          "label": "通过系统包管理器安装 LLVM/LLDB",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install llvm"
+            },
+            {
+              "os": "windows",
+              "command": "winget install LLVM.LLVM"
+            }
+          ]
+        },
+        "configurations": [
+          {
+            "name": "LLDB：调试当前程序",
+            "type": "lldb-dap",
+            "request": "launch",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}",
+            "args": []
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -51,7 +51,7 @@ func (a *app) saveConnectionProfile(c core.Connection) {
 func (a *app) openEnvironment(e workspace.Environment) {
 	a.settingsOpen = false
 	if e.Kind == "" {
-		a.chooseProjectWindow(e.Root)
+		a.chooseProjectWindow(e.Root, nil)
 		return
 	}
 	a.connectEnvironment(core.Connection{Kind: e.Kind, Target: e.Target, Root: e.Root, Binary: e.Binary,
@@ -83,7 +83,7 @@ func (a *app) environmentMenu(c *ui.Context, p palette) {
 		if local.Clicked() {
 			a.envMenuOpen = false
 			if !localCurrent {
-				a.chooseProject()
+				a.chooseProjectInEnvironment(nil)
 			}
 		}
 		if len(a.environments.Profiles) > 0 {

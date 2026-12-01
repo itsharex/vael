@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -101,8 +102,20 @@ func (a *app) startAgent() {
 	a.agentLines = append(a.agentLines,
 		agentLine{Kind: "note", Text: "启动 " + chosen.Name + "…"})
 	name, command, cwd := chosen.Name, chosen.Command, a.root
+	connection := a.connection
 	go func() {
-		conn, err := startACP(ctx, command, chosen.Env, func(message acpMessage) { a.incomingAgent(run, message) })
+		handler := func(message acpMessage) { a.incomingAgent(run, message) }
+		var conn *acpConn
+		var err error
+		if connection != nil {
+			var process core.Command
+			process, err = connection.AgentCommand(command, chosen.Env)
+			if err == nil {
+				conn, err = startACPProcess(ctx, exec.CommandContext(ctx, process.Program, process.Args...), handler)
+			}
+		} else {
+			conn, err = startACP(ctx, command, chosen.Env, handler)
+		}
 		if err != nil {
 			a.update(func() {
 				if run != a.agentRun {
@@ -162,12 +175,15 @@ func (a *app) startAgent() {
 				a.agentStarting = false
 				a.agentConn = conn
 				a.agentSession = session.SessionID
+				a.agentActiveName = name
 				a.markChatCreated(session.SessionID, name)
 				a.agentCanLoad = init.AgentCapabilities.LoadSession
 				a.agentCanList = init.canListSessions()
 				a.agentCanFork = init.canForkSessions()
 				a.agentSessions = nil
+				a.agentAvailableSessions = nil
 				a.agentSessionsLoaded = false
+				a.agentImportOpen = false
 				a.agentConfig = session.ConfigOptions
 				a.agentModes = session.Modes.AvailableModes
 				a.agentModeID = session.Modes.CurrentModeID

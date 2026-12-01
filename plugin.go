@@ -88,17 +88,17 @@ func (a *app) loadPlugins() {
 	a.plugins = nil
 	a.pluginThemes = nil
 	a.pluginIconThemes = nil
-	if a.pluginsDir == "" {
-		return
-	}
-	entries, err := os.ReadDir(a.pluginsDir)
-	if err != nil {
-		if !os.IsNotExist(err) {
+	a.pluginSyntax = nil
+	a.pluginErr = ""
+	var err error
+	var entries []os.DirEntry
+	if a.pluginsDir != "" {
+		entries, err = os.ReadDir(a.pluginsDir)
+		if err != nil && !os.IsNotExist(err) {
 			a.pluginErr = err.Error()
 		}
-		return
 	}
-	a.pluginErr = ""
+	pluginIDs := make(map[string]bool)
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -120,11 +120,21 @@ func (a *app) loadPlugins() {
 			a.plugins = append(a.plugins, item)
 			continue
 		}
+		pluginID := strings.ToLower(item.manifest.Name)
+		if pluginIDs[pluginID] {
+			item.err = "插件 ID 重复：" + item.manifest.Name
+			a.plugins = append(a.plugins, item)
+			continue
+		}
+		pluginIDs[pluginID] = true
 		item.disabled = a.pluginStates[item.manifest.Name]
 		if !item.disabled {
 			a.registerPluginTheme(item)
+			if err := a.registerPluginSyntax(item); err != nil {
+				item.err = err.Error()
+			}
 		}
-		if !item.disabled && item.manifest.Main != "" {
+		if !item.disabled && item.err == "" && item.manifest.Main != "" {
 			if err := item.open(); err != nil {
 				item.err = err.Error()
 			}
@@ -142,6 +152,11 @@ func (a *app) loadPlugins() {
 	}
 	if iconsFromPlugin && a.pluginIconTheme() == nil {
 		a.iconID = "badges"
+	}
+	// Plugin refreshes can add or remove contributed language servers while
+	// LSP settings are already open.
+	if a.lspSet.Languages != nil {
+		a.bindLSPSettings()
 	}
 }
 

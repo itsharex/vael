@@ -19,7 +19,7 @@ func TestTheProblemsListShowsWhatTheServersFound(t *testing.T) {
 	a.openFile(root + "/main.go")
 	pumpUntil(t, queue, func() bool { return a.tabOf(root+"/main.go") != nil })
 	tab := a.tabOf(root + "/main.go")
-	pumpUntil(t, queue, func() bool { return len(tab.state.Diagnostics()) > 0 })
+	pumpLSPDiagnostics(t, queue, a, tab)
 
 	if a.problems() != 1 || a.problemBadge() != "1" {
 		t.Fatalf("problems: %d, badge %q", a.problems(), a.problemBadge())

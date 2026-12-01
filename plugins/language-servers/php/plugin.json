@@ -1,0 +1,23 @@
+{
+  "name": "php",
+  "version": "0.1.0",
+  "description": "PHP LSP：Intelephense（需要安装 intelephense）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "php",
+        "name": "Intelephense",
+        "command": "intelephense --stdio",
+        "extensions": [
+          ".php",
+          ".phtml"
+        ],
+        "install": {
+          "label": "npm install --global intelephense",
+          "command": "npm install --global intelephense"
+        }
+      }
+    ]
+  }
+}

@@ -38,8 +38,9 @@ func TestAPluginBringsATheme(t *testing.T) {
 	}
 	a.pluginsDir = dir
 	a.loadPlugins()
-	if len(a.plugins) != 1 || a.plugins[0].err != "" {
-		t.Fatalf("the plugins: %+v", a.plugins)
+	plugins := userPlugins(a)
+	if len(plugins) != 1 || plugins[0].err != "" {
+		t.Fatalf("the plugins: %+v", plugins)
 	}
 	if len(a.pluginThemes) != 2 || len(a.pluginIconThemes) != 1 {
 		t.Fatalf("the contributions: %+v %+v", a.pluginThemes, a.pluginIconThemes)
@@ -120,7 +121,7 @@ func TestAThemePluginOfAnotherVersionIsRefused(t *testing.T) {
 	if len(a.pluginThemes) != 0 {
 		t.Fatalf("the theme was registered: %+v", a.pluginThemes)
 	}
-	if a.plugins[0].err == "" {
+	if len(userPlugins(a)) == 0 || userPlugins(a)[0].err == "" {
 		t.Fatal("the plugin said nothing about the bad colour")
 	}
 }

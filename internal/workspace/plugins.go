@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -24,11 +26,22 @@ type PluginManifest struct {
 	Main         string   `json:"main"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	Contributes  struct {
-		Commands   []PluginCommand   `json:"commands,omitempty"`
-		Themes     []PluginTheme     `json:"themes,omitempty"`
-		IconThemes []PluginIconTheme `json:"iconThemes,omitempty"`
-		Debuggers  []PluginDebugger  `json:"debuggers,omitempty"`
+		Commands        []PluginCommand        `json:"commands,omitempty"`
+		Themes          []PluginTheme          `json:"themes,omitempty"`
+		IconThemes      []PluginIconTheme      `json:"iconThemes,omitempty"`
+		Languages       []PluginLanguage       `json:"languages,omitempty"`
+		Debuggers       []PluginDebugger       `json:"debuggers,omitempty"`
+		LanguageServers []PluginLanguageServer `json:"languageServers,omitempty"`
 	} `json:"contributes"`
+}
+
+// PluginLanguageServer registers an LSP server for files with the listed extensions.
+type PluginLanguageServer struct {
+	Language   string                 `json:"language"`
+	Name       string                 `json:"name"`
+	Command    string                 `json:"command"`
+	Extensions []string               `json:"extensions"`
+	Install    *PluginDebuggerInstall `json:"install,omitempty"`
 }
 
 // PluginTheme is a theme of the window a plugin brings: a family of dark
@@ -56,6 +69,35 @@ type PluginIconMark struct {
 	Tone string `json:"tone,omitempty"`
 }
 
+// PluginLanguage describes a syntax grammar the editor can tokenize without
+// running plugin code. It uses common lexical classes and ordered regex rules.
+type PluginLanguage struct {
+	Name         string               `json:"name"`
+	Extensions   []string             `json:"extensions,omitempty"`
+	Filenames    []string             `json:"filenames,omitempty"`
+	LineComment  string               `json:"lineComment,omitempty"`
+	BlockComment [2]string            `json:"blockComment,omitempty"`
+	Keywords     []string             `json:"keywords,omitempty"`
+	Types        []string             `json:"types,omitempty"`
+	Constants    []string             `json:"constants,omitempty"`
+	Strings      []PluginSyntaxString `json:"strings,omitempty"`
+	Rules        []PluginSyntaxRule   `json:"rules,omitempty"`
+	TabSize      int                  `json:"tabSize,omitempty"`
+	HardTabs     bool                 `json:"hardTabs,omitempty"`
+}
+
+type PluginSyntaxString struct {
+	Open      string `json:"open"`
+	Close     string `json:"close,omitempty"`
+	Escape    string `json:"escape,omitempty"`
+	Multiline bool   `json:"multiline,omitempty"`
+}
+
+type PluginSyntaxRule struct {
+	Scope   string `json:"scope"`
+	Pattern string `json:"pattern"`
+}
+
 // PluginDebugger is a debugger a plugin brings: the adapter of a language, how
 // it is started, how its tool is installed, and the launch.json configurations it
 // offers. Its tool is a program the adapter runs, as dlv dap is for Go; Vael runs
@@ -67,6 +109,8 @@ type PluginDebugger struct {
 	Label string `json:"label"`
 	// Languages are the languages it debugs, for the files of the project.
 	Languages []string `json:"languages,omitempty"`
+	// Extensions name files this debugger can run, for language detection.
+	Extensions []string `json:"extensions,omitempty"`
 	// Command is the program of the adapter, and Args are its arguments,
 	// where %d is the port it listens on.
 	Command string   `json:"command"`
@@ -115,8 +159,12 @@ type PluginCommand struct {
 // Check says whether the editor can run this plugin: the interface
 // version, the runtime, and the commands must all be ones it knows.
 func (m PluginManifest) Check() error {
-	if strings.TrimSpace(m.Name) == "" {
+	name := strings.TrimSpace(m.Name)
+	if name == "" {
 		return fmt.Errorf("插件清单缺少 name")
+	}
+	if name != m.Name || name == "." || name == ".." || strings.ContainsAny(name, `/\\`) || strings.ContainsRune(name, 0) {
+		return fmt.Errorf("插件 name 必须是单个目录名")
 	}
 	if m.API != PluginAPI {
 		return fmt.Errorf("插件要求接口版本 %d，Vael 只支持 %d", m.API, PluginAPI)
@@ -125,10 +173,16 @@ func (m PluginManifest) Check() error {
 		return fmt.Errorf("插件的运行时 %q 还不支持", m.Runtime)
 	}
 	// A plugin may be only data: a theme or an icon theme needs no program.
-	hasContribution := len(m.Contributes.Themes) > 0 || len(m.Contributes.IconThemes) > 0 ||
-		len(m.Contributes.Debuggers) > 0
+	hasContribution := len(m.Contributes.Themes) > 0 || len(m.Contributes.IconThemes) > 0 || len(m.Contributes.Languages) > 0 ||
+		len(m.Contributes.Debuggers) > 0 || len(m.Contributes.LanguageServers) > 0
 	if strings.TrimSpace(m.Main) == "" && !hasContribution {
 		return fmt.Errorf("插件清单缺少 main")
+	}
+	if m.Main != "" {
+		main := strings.TrimSpace(m.Main)
+		if main != m.Main || strings.ContainsRune(main, 0) || strings.ContainsRune(main, '\\') || filepath.IsAbs(main) || main == ".." || strings.HasPrefix(filepath.Clean(main), ".."+string(filepath.Separator)) {
+			return fmt.Errorf("插件 main 必须指向插件目录内的文件")
+		}
 	}
 	for _, theme := range m.Contributes.Themes {
 		if strings.TrimSpace(theme.ID) == "" || strings.TrimSpace(theme.Name) == "" {
@@ -141,6 +195,33 @@ func (m PluginManifest) Check() error {
 	for _, icons := range m.Contributes.IconThemes {
 		if strings.TrimSpace(icons.ID) == "" || strings.TrimSpace(icons.Name) == "" {
 			return fmt.Errorf("图标主题缺少 id 或 name")
+		}
+	}
+	for _, language := range m.Contributes.Languages {
+		if strings.TrimSpace(language.Name) == "" || len(language.Extensions)+len(language.Filenames) == 0 {
+			return fmt.Errorf("语法贡献缺少 name 或文件匹配规则")
+		}
+		for _, ext := range language.Extensions {
+			if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, `/\\`) {
+				return fmt.Errorf("语法 %s 的扩展名无效：%s", language.Name, ext)
+			}
+		}
+		for _, syntaxString := range language.Strings {
+			if syntaxString.Open == "" {
+				return fmt.Errorf("语法 %s 的字符串定界符不能为空", language.Name)
+			}
+		}
+		if (language.BlockComment[0] == "") != (language.BlockComment[1] == "") {
+			return fmt.Errorf("语法 %s 的块注释必须同时声明起始和结束定界符", language.Name)
+		}
+		for _, rule := range language.Rules {
+			if !validPluginSyntaxScope(rule.Scope) {
+				return fmt.Errorf("语法 %s 使用了未知的 scope：%s", language.Name, rule.Scope)
+			}
+			pattern, err := regexp.Compile("^(?:" + rule.Pattern + ")")
+			if err != nil || pattern.MatchString("") {
+				return fmt.Errorf("语法 %s 的规则无效：%s", language.Name, rule.Pattern)
+			}
 		}
 	}
 	for _, debugger := range m.Contributes.Debuggers {
@@ -159,12 +240,34 @@ func (m PluginManifest) Check() error {
 			}
 		}
 	}
+	for _, server := range m.Contributes.LanguageServers {
+		if strings.TrimSpace(server.Language) == "" || strings.TrimSpace(server.Name) == "" || strings.TrimSpace(server.Command) == "" || len(server.Extensions) == 0 {
+			return fmt.Errorf("插件的语言服务器缺少 language、name、command 或 extensions")
+		}
+		if server.Install != nil {
+			if server.Install.Command == "" && len(server.Install.Commands) == 0 && server.Install.Download == nil {
+				return fmt.Errorf("语言服务器 %s 没有可执行的安装步骤", server.Name)
+			}
+			if download := server.Install.Download; download != nil && (strings.TrimSpace(download.URL) == "" || strings.TrimSpace(download.SHA256) == "") {
+				return fmt.Errorf("语言服务器 %s 的下载缺少 URL 或 SHA-256", server.Name)
+			}
+		}
+	}
 	for _, command := range m.Contributes.Commands {
 		if strings.TrimSpace(command.ID) == "" || strings.TrimSpace(command.Title) == "" {
 			return fmt.Errorf("插件的命令缺少 id 或 title")
 		}
 	}
 	return nil
+}
+
+func validPluginSyntaxScope(scope string) bool {
+	switch scope {
+	case "keyword", "type", "function", "variable", "property", "constant", "number", "string", "escape", "regexp", "comment", "operator", "punctuation", "tag", "attribute", "meta":
+		return true
+	default:
+		return false
+	}
 }
 
 // IconTheme is the named part of an icon theme, for the settings.

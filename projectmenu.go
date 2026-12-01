@@ -135,7 +135,7 @@ func (a *app) projectRow(c *ui.Context, p palette, e workspace.Environment, curr
 		if e.Kind != "" {
 			a.openEnvironment(e)
 		} else {
-			a.chooseProjectWindow(e.Root)
+			a.openProjectLocal(e.Root)
 		}
 	}
 }

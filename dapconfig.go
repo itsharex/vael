@@ -19,7 +19,7 @@ import (
 //
 // Which debuggers there are, and how their tools are installed, is the editor's
 // and its plugins': a plugin brings a debugger as it brings a theme, and the
-// debugger of a type the editor knows takes its place.
+// debugger of a type a plugin contributes takes its place.
 
 // launchJSON is the file a project keeps its debug configurations in.
 const launchJSON = ".vscode/launch.json"
@@ -38,10 +38,11 @@ type dapConfig struct {
 
 // dapAdapter is a debugger Vael offers: what it debugs, and how it starts.
 type dapAdapter struct {
-	Language string
-	Type     string
-	Name     string
-	Command  string
+	Language   string
+	Extensions []string
+	Type       string
+	Name       string
+	Command    string
 	// Args are what the adapter starts with, where %d is the port it listens
 	// on.
 	Args []string
@@ -49,10 +50,8 @@ type dapAdapter struct {
 	Install *dapInstall
 	// Configurations are the launch.json configurations it offers as defaults.
 	Configurations []map[string]any
-	// plugin is the plugin that brings it, "" for the editor's own.
+	// plugin is the plugin that brings it.
 	plugin string
-	// builtin says the editor brings it, and a plugin of its type replaces it.
-	builtin bool
 }
 
 // dapInstall is how the tool of an adapter is installed: a command the shell runs,
@@ -65,14 +64,42 @@ type dapInstall struct {
 
 // dapConfigs reads the debug configurations a project brings.
 func (a *app) dapConfigs() []dapConfig {
-	if a.root == "" {
+	if a.root == "" || a.dapConfigRoot != a.root {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(a.root, filepath.FromSlash(launchJSON)))
-	if err != nil {
-		return nil
+	out := make([]dapConfig, 0, len(a.dapConfigCache))
+	for _, config := range a.dapConfigCache {
+		config.Body = a.dapExpandBody(config.Body)
+		if value, ok := config.Body["program"].(string); ok {
+			config.Program = value
+		}
+		out = append(out, config)
 	}
-	return dapConfigsJSON(string(data))
+	return out
+}
+
+// loadDAPConfigs reads project debug configuration through the active core.
+func (a *app) loadDAPConfigs() {
+	if a.root == "" || a.backend == nil {
+		return
+	}
+	root, generation, backend, ctx := a.root, a.generation, a.backend, a.projectCtx
+	a.dapConfigRoot = root
+	a.dapConfigCache = nil
+	a.dapConfigLoading = true
+	path := a.joinPath(root, filepath.FromSlash(launchJSON))
+	go func() {
+		text, err := backend.Read(ctx, path)
+		a.update(func() {
+			if generation != a.generation || root != a.root {
+				return
+			}
+			a.dapConfigLoading = false
+			if err == nil {
+				a.dapConfigCache = dapConfigsJSON(text)
+			}
+		})
+	}()
 }
 
 // dapConfigsJSON is the configurations of a launch.json, in VS Code's shape: the
@@ -201,16 +228,9 @@ func dapFreePort() int {
 	return port
 }
 
-// dapAdapterOf is the adapter of a type of debug configurations: the one a plugin
-// brings of it, else the one the editor knows.
+// dapAdapterOf finds the plugin-contributed adapter for a configuration type.
 func (a *app) dapAdapterOf(kind string) (dapAdapter, bool) {
-	adapters := a.dapAdapters()
-	for _, adapter := range adapters {
-		if adapter.Type == kind && !adapter.builtin {
-			return adapter, true
-		}
-	}
-	for _, adapter := range adapters {
+	for _, adapter := range a.dapAdapters() {
 		if adapter.Type == kind {
 			return adapter, true
 		}
@@ -218,17 +238,16 @@ func (a *app) dapAdapterOf(kind string) (dapAdapter, bool) {
 	return dapAdapter{}, false
 }
 
-// dapAdapters are the adapters the editor offers: those of its own, and those of
-// the plugins that are on, sorted by the name they show.
+// dapAdapters are the adapters contributed by enabled plugins, sorted by name.
 func (a *app) dapAdapters() []dapAdapter {
-	adapters := append([]dapAdapter(nil), debugAdapters...)
+	var adapters []dapAdapter
 	for _, item := range a.plugins {
-		if item.disabled || item.manifest.Name == "" {
+		if item == nil || item.disabled || item.err != "" || item.manifest.Name == "" {
 			continue
 		}
 		for _, spec := range item.manifest.Debuggers() {
-			adapter := dapAdapterFromPlugin(item.manifest.Name, spec)
-			// A plugin of a type the editor brings takes its place.
+			goos, _ := a.registryPlatform()
+			adapter := dapAdapterFromPlugin(item.manifest.Name, spec, goos)
 			replaced := false
 			for i, known := range adapters {
 				if known.Type == adapter.Type {
@@ -247,9 +266,13 @@ func (a *app) dapAdapters() []dapAdapter {
 }
 
 // dapAdapterFromPlugin reads the adapter of a plugin's debugger.
-func dapAdapterFromPlugin(plugin string, spec workspace.PluginDebugger) dapAdapter {
+func dapAdapterFromPlugin(plugin string, spec workspace.PluginDebugger, goos string) dapAdapter {
+	if goos == "" {
+		goos = runtime.GOOS
+	}
 	adapter := dapAdapter{
 		Language:       firstOf(spec.Languages),
+		Extensions:     append([]string(nil), spec.Extensions...),
 		Type:           spec.Type,
 		Name:           spec.Label,
 		Command:        spec.Command,
@@ -263,7 +286,7 @@ func dapAdapterFromPlugin(plugin string, spec workspace.PluginDebugger) dapAdapt
 			adapter.Install.Command = install.Command
 		} else {
 			for _, entry := range install.Commands {
-				if entry.OS == "" || entry.OS == runtime.GOOS {
+				if entry.OS == "" || entry.OS == goos {
 					adapter.Install.Command = entry.Command
 					break
 				}
@@ -286,25 +309,14 @@ func firstOf(values []string) string {
 
 // dapToolPath is where the tool of an adapter is when the editor downloaded it.
 func (a *app) dapToolPath(adapter dapAdapter) string {
-	if a.toolsDir == "" || adapter.Install == nil || adapter.Install.Download == nil {
-		return ""
-	}
-	bin := adapter.Install.Download.Bin
-	if strings.TrimSpace(bin) == "" {
-		bin = adapter.Command
-	}
-	bin = filepath.FromSlash(bin)
-	if filepath.IsAbs(bin) {
-		return filepath.Clean(bin)
-	}
-	return filepath.Join(a.toolsDir, adapter.Type, bin)
+	return a.dapToolPathFor(a.environmentInfo, adapter)
 }
 
 // dapAdapterCommand is the program of an adapter: the tool the editor downloaded
 // when it did, else the one the system finds.
 func (a *app) dapAdapterCommand(adapter dapAdapter) string {
-	if path := a.dapToolPath(adapter); path != "" {
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+	if a.dapToolInstalled[adapter.Type] {
+		if path := a.dapToolPath(adapter); path != "" {
 			return path
 		}
 	}

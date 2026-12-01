@@ -102,19 +102,22 @@ func TestCloneName(t *testing.T) {
 	}
 }
 
-func TestProjectBadgeNamesTheLanguage(t *testing.T) {
+func TestProjectBadgeNamesTheProject(t *testing.T) {
 	a := newApp()
 	defer a.shutdown()
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "demo-project")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before, _, ok := a.projectBadge(root)
+	if !ok || before != "DP" {
+		t.Fatalf("initial badge %q %v", before, ok)
+	}
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module demo\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if text, _, ok := a.projectBadge(root); !ok || text != "GO" {
+	if text, _, ok := a.projectBadge(root); !ok || text != before {
 		t.Fatalf("badge %q %v", text, ok)
-	}
-	empty := t.TempDir()
-	if _, _, ok := a.projectBadge(empty); ok {
-		t.Fatal("an unknown project got a badge")
 	}
 }
 

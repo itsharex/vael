@@ -21,6 +21,11 @@ import (
 	"vael/internal/workspace"
 )
 
+const (
+	pluginPackageLimit  = 128 << 20
+	pluginExpandedLimit = 256 << 20
+)
+
 // Installing a plugin: a package is a zip or a tar.gz with a plugin.json
 // in it and the plugin's own files beside it. The editor unpacks it into
 // a temporary folder, reads the manifest, checks it, and puts the plugin
@@ -49,7 +54,12 @@ func extractPluginPackage(data []byte, kind, dir string) error {
 		if err != nil {
 			return err
 		}
+		var expanded uint64
 		for _, file := range reader.File {
+			expanded += file.UncompressedSize64
+			if expanded > pluginExpandedLimit {
+				return fmt.Errorf("插件包解压后超过 %d MiB 的限制", pluginExpandedLimit>>20)
+			}
 			if err := extractZipFile(file, dir); err != nil {
 				return err
 			}
@@ -61,11 +71,51 @@ func extractPluginPackage(data []byte, kind, dir string) error {
 			return err
 		}
 		defer gz.Close()
-		return extractTar(tar.NewReader(gz), dir)
+		return extractPluginTar(tar.NewReader(gz), dir)
 	case "tar":
-		return extractTar(tar.NewReader(bytes.NewReader(data)), dir)
+		return extractPluginTar(tar.NewReader(bytes.NewReader(data)), dir)
 	}
 	return fmt.Errorf("不认识的插件包格式")
+}
+
+func extractPluginTar(reader *tar.Reader, dir string) error {
+	var expanded int64
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		path, err := fileIn(dir, header.Name)
+		if err != nil {
+			return err
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if header.Size < 0 || header.Size > pluginExpandedLimit-expanded {
+				return fmt.Errorf("插件包解压后超过 %d MiB 的限制", pluginExpandedLimit>>20)
+			}
+			expanded += header.Size
+			data, err := io.ReadAll(io.LimitReader(reader, header.Size+1))
+			if err != nil {
+				return err
+			}
+			if int64(len(data)) != header.Size {
+				return errors.New("插件包中的文件长度无效")
+			}
+			if err := writeFileIn(path, data, os.FileMode(header.Mode).Perm()); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("插件包含有不支持的文件类型：%s", header.Name)
+		}
+	}
 }
 
 // findPluginManifest finds the manifest in what was unpacked: at the top
@@ -101,8 +151,15 @@ func findPluginManifest(dir string) (string, workspace.PluginManifest, error) {
 // installPluginPackage puts a plugin in the editor's plugin directory,
 // replacing the one of the same name if it is there.
 func (a *app) installPluginPackage(data []byte, source string) error {
+	return a.installPluginPackageExpected(data, source, "", "")
+}
+
+func (a *app) installPluginPackageExpected(data []byte, source, expectedName, expectedVersion string) error {
 	if a.pluginsDir == "" {
 		return errors.New("没有插件目录")
+	}
+	if len(data) > pluginPackageLimit {
+		return fmt.Errorf("插件包超过 %d MiB 的限制", pluginPackageLimit>>20)
 	}
 	kind := pluginPackageKind(data)
 	if kind == "" {
@@ -126,12 +183,34 @@ func (a *app) installPluginPackage(data []byte, source string) error {
 	if err := manifest.Check(); err != nil {
 		return err
 	}
+	if expectedName != "" && manifest.Name != expectedName {
+		return fmt.Errorf("插件包的名称 %q 与索引中的 %q 不一致", manifest.Name, expectedName)
+	}
+	if expectedVersion != "" && manifest.Version != expectedVersion {
+		return fmt.Errorf("插件包的版本 %q 与索引中的 %q 不一致", manifest.Version, expectedVersion)
+	}
 	target := filepath.Join(a.pluginsDir, manifest.Name)
-	if err := os.RemoveAll(target); err != nil {
+	backup := filepath.Join(a.pluginsDir, ".backup-"+manifest.Name)
+	if _, err := os.Lstat(backup); err == nil {
+		if err := os.RemoveAll(backup); err != nil {
+			return err
+		}
+	}
+	if _, err := os.Lstat(target); err == nil {
+		if err := os.Rename(target, backup); err != nil {
+			return fmt.Errorf("无法备份当前插件：%w", err)
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
 	if err := os.Rename(dir, target); err != nil {
+		if _, statErr := os.Lstat(backup); statErr == nil {
+			_ = os.Rename(backup, target)
+		}
 		return fmt.Errorf("安装失败：%w", err)
+	}
+	if err := os.RemoveAll(backup); err != nil {
+		return fmt.Errorf("插件已安装，但旧版本清理失败：%w", err)
 	}
 	a.loadPlugins()
 	return nil
@@ -162,7 +241,7 @@ func (a *app) installPluginFromURL(url, sum string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("下载失败：%s", resp.Status)
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, pluginPackageLimit+1))
 	if err != nil {
 		return fmt.Errorf("下载失败：%w", err)
 	}

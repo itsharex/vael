@@ -39,26 +39,55 @@ func chatPeriod(when string, now time.Time) string {
 
 // chatMetaOf is what the editor remembers of a session; a session it has
 // not seen again gives the zero value.
-func (a *app) chatMetaOf(session string) workspace.Chat {
+func chatMetaKey(agent, session string) string { return agent + "\x1f" + session }
+
+func (a *app) chatMetaOf(session string, agent ...string) workspace.Chat {
 	if session == "" {
 		return workspace.Chat{}
 	}
-	return a.chats[session]
+	name := a.chosenAgentName()
+	if len(agent) > 0 && agent[0] != "" {
+		name = agent[0]
+	}
+	if meta, ok := a.chats[chatMetaKey(name, session)]; ok {
+		return meta
+	}
+	// Read metadata saved before conversations were keyed by Agent and
+	// session ID. The next edit saves it under the namespaced key.
+	if meta, ok := a.chats[session]; ok && (meta.Agent == "" || meta.Agent == name) {
+		return meta
+	}
+	return workspace.Chat{}
 }
 
 // setChatMeta remembers a name or a pin of a session, and writes them
 // down.
-func (a *app) setChatMeta(session string, meta workspace.Chat) {
+func (a *app) setChatMeta(session string, meta workspace.Chat, agent ...string) {
 	if session == "" {
 		return
 	}
+	name := meta.Agent
+	if len(agent) > 0 && agent[0] != "" {
+		name = agent[0]
+	}
+	if name == "" {
+		name = a.chosenAgentName()
+	}
+	meta.Agent, meta.SessionID = name, session
+	key := chatMetaKey(name, session)
 	if a.chats == nil {
 		a.chats = workspace.Chats{}
 	}
-	if meta.Title == "" && !meta.Pinned && !meta.CreatedByVael && meta.Agent == "" {
-		delete(a.chats, session)
+	if meta.Title == "" && !meta.Pinned && !meta.CreatedByVael {
+		delete(a.chats, key)
+		if legacy, ok := a.chats[session]; ok && (legacy.Agent == "" || legacy.Agent == name) {
+			delete(a.chats, session)
+		}
 	} else {
-		a.chats[session] = meta
+		a.chats[key] = meta
+		if legacy, ok := a.chats[session]; ok && (legacy.Agent == "" || legacy.Agent == name) {
+			delete(a.chats, session)
+		}
 	}
 	if a.chatsPath != "" {
 		a.report(workspace.SaveChats(a.chatsPath, a.chats))
@@ -72,18 +101,16 @@ func (a *app) markChatCreated(session, agent string) {
 	if session == "" {
 		return
 	}
-	meta := a.chatMetaOf(session)
+	meta := a.chatMetaOf(session, agent)
 	meta.CreatedByVael = true
-	if agent != "" {
-		meta.Agent = agent
-	}
-	a.setChatMeta(session, meta)
+	meta.Agent = agent
+	a.setChatMeta(session, meta, agent)
 }
 
 // chatTitleOfSession is the name the history shows: the user's, the
 // agent's, or the short ID.
 func (a *app) chatTitleOfSession(session acpSessionInfo) string {
-	if title := strings.TrimSpace(a.chatMetaOf(session.SessionID).Title); title != "" {
+	if title := strings.TrimSpace(a.chatMetaOf(session.SessionID, session.Agent).Title); title != "" {
 		return title
 	}
 	if title := strings.TrimSpace(session.Title); title != "" {
@@ -94,10 +121,10 @@ func (a *app) chatTitleOfSession(session acpSessionInfo) string {
 
 // toggleChatPin pins a conversation above the others in the history, or
 // takes the pin back.
-func (a *app) toggleChatPin(session string) {
-	meta := a.chatMetaOf(session)
+func (a *app) toggleChatPin(session string, agent ...string) {
+	meta := a.chatMetaOf(session, agent...)
 	meta.Pinned = !meta.Pinned
-	a.setChatMeta(session, meta)
+	a.setChatMeta(session, meta, agent...)
 	a.sortChatTabs()
 }
 
@@ -107,7 +134,7 @@ func (a *app) sortChatTabs() {
 	active := a.chatActive()
 	var pinned, rest []*chatTab
 	for _, tab := range a.chatTabs {
-		if a.chatMetaOf(tab.state.session).Pinned {
+		if a.chatMetaOf(tab.state.session, tab.agent).Pinned {
 			pinned = append(pinned, tab)
 		} else {
 			rest = append(rest, tab)
@@ -136,7 +163,7 @@ func (a *app) openHistorySession(session acpSessionInfo) {
 	a.chatSave()
 	title := session.Title
 	titled := strings.TrimSpace(title) != ""
-	meta := a.chatMetaOf(session.SessionID)
+	meta := a.chatMetaOf(session.SessionID, session.Agent)
 	if meta.Title != "" {
 		title, titled = meta.Title, true
 	}
@@ -149,7 +176,11 @@ func (a *app) openHistorySession(session acpSessionInfo) {
 	if updated == "" {
 		updated = time.Now().Format(time.RFC3339)
 	}
-	tab := &chatTab{id: a.nextChatID(), title: title, agent: a.chosenAgentName(), titled: titled, renamed: meta.Title != "",
+	agent := session.Agent
+	if agent == "" {
+		agent = a.chosenAgentName()
+	}
+	tab := &chatTab{id: a.nextChatID(), title: title, agent: agent, titled: titled, renamed: meta.Title != "",
 		updated: updated, state: state}
 	a.chatTabs = append(a.chatTabs, tab)
 	a.sortChatTabs()
@@ -162,7 +193,13 @@ func (a *app) openHistorySession(session acpSessionInfo) {
 func (a *app) vaelChatSessions(sessions []acpSessionInfo) []acpSessionInfo {
 	filtered := make([]acpSessionInfo, 0, len(sessions))
 	for _, session := range sessions {
-		if a.chatMetaOf(session.SessionID).CreatedByVael {
+		if session.Agent == "" {
+			session.Agent = a.agentActiveName
+			if session.Agent == "" {
+				session.Agent = a.chosenAgentName()
+			}
+		}
+		if a.chatMetaOf(session.SessionID, session.Agent).CreatedByVael {
 			filtered = append(filtered, session)
 		}
 	}

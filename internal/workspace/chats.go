@@ -13,6 +13,7 @@ type Chat struct {
 	Pinned        bool   `json:"pinned,omitempty"`
 	CreatedByVael bool   `json:"createdByVael,omitempty"`
 	Agent         string `json:"agent,omitempty"`
+	SessionID     string `json:"sessionId,omitempty"`
 }
 
 // Chats are the conversations of the agent, by the session ID the agent

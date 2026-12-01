@@ -183,6 +183,7 @@ type acpSessionInfo struct {
 	CWD       string `json:"cwd"`
 	Title     string `json:"title"`
 	UpdatedAt string `json:"updatedAt"`
+	Agent     string `json:"-"`
 }
 
 // acpSessionList is the answer to session/list.
@@ -503,6 +504,10 @@ func startACP(ctx context.Context, command string, env map[string]string, handle
 	// The environment is the editor's, what the registry asks of it, and
 	// the package-manager paths from the user's interactive shell.
 	cmd.Env = agentStartEnv(env)
+	return startACPProcess(ctx, cmd, handler)
+}
+
+func startACPProcess(ctx context.Context, cmd *exec.Cmd, handler func(acpMessage)) (*acpConn, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

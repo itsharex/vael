@@ -1,0 +1,57 @@
+{
+  "name": "clangd",
+  "version": "0.1.0",
+  "description": "C 与 C++ LSP：clangd。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "c",
+        "name": "clangd (C)",
+        "command": "clangd",
+        "extensions": [
+          ".c",
+          ".h"
+        ],
+        "install": {
+          "label": "通过系统包管理器安装 LLVM/clangd",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install llvm"
+            },
+            {
+              "os": "windows",
+              "command": "winget install LLVM.LLVM"
+            }
+          ]
+        }
+      },
+      {
+        "language": "cpp",
+        "name": "clangd (C++)",
+        "command": "clangd",
+        "extensions": [
+          ".cc",
+          ".cpp",
+          ".cxx",
+          ".hpp",
+          ".hxx"
+        ],
+        "install": {
+          "label": "通过系统包管理器安装 LLVM/clangd",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install llvm"
+            },
+            {
+              "os": "windows",
+              "command": "winget install LLVM.LLVM"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

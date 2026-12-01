@@ -1,0 +1,80 @@
+{
+  "name": "glyphs",
+  "version": "0.1.0",
+  "description": "常见编程语言、配置、文档和资源文件的图标主题。",
+  "api": 1,
+  "contributes": {
+    "iconThemes": [
+      {
+        "id": "vael-file-icons",
+        "name": "Vael 文件图标",
+        "marks": {
+          ".go": {
+            "icon": "code",
+            "tone": "accent"
+          },
+          ".rs": {
+            "icon": "code",
+            "tone": "danger"
+          },
+          ".py": {
+            "icon": "code",
+            "tone": "success"
+          },
+          ".js": {
+            "icon": "code",
+            "tone": "warn"
+          },
+          ".ts": {
+            "icon": "code",
+            "tone": "accent"
+          },
+          ".json": {
+            "icon": "data",
+            "tone": "success"
+          },
+          ".yaml": {
+            "icon": "data",
+            "tone": "danger"
+          },
+          ".yml": {
+            "icon": "data",
+            "tone": "danger"
+          },
+          ".toml": {
+            "icon": "data",
+            "tone": "accent"
+          },
+          ".md": {
+            "icon": "doc",
+            "tone": "accent"
+          },
+          ".txt": {
+            "icon": "doc",
+            "tone": "muted"
+          },
+          ".sh": {
+            "icon": "terminal",
+            "tone": "success"
+          },
+          ".css": {
+            "icon": "style",
+            "tone": "warn"
+          },
+          ".html": {
+            "icon": "markup",
+            "tone": "warn"
+          },
+          ".png": {
+            "icon": "image",
+            "tone": "accent"
+          },
+          ".svg": {
+            "icon": "image",
+            "tone": "accent"
+          }
+        }
+      }
+    ]
+  }
+}

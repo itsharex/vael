@@ -1,0 +1,40 @@
+{
+  "name": "moonlit",
+  "version": "0.1.0",
+  "description": "午夜风格的文件标记主题。",
+  "api": 1,
+  "contributes": {
+    "iconThemes": [
+      {
+        "id": "moonlit-files",
+        "name": "月光文件",
+        "marks": {
+          ".go": {
+            "icon": "code",
+            "tone": "accent"
+          },
+          ".ts": {
+            "icon": "code",
+            "tone": "accent"
+          },
+          ".js": {
+            "icon": "code",
+            "tone": "accent"
+          },
+          ".json": {
+            "icon": "data",
+            "tone": "success"
+          },
+          ".md": {
+            "text": "MD",
+            "tone": "warn"
+          },
+          ".png": {
+            "icon": "image",
+            "tone": "accent"
+          }
+        }
+      }
+    ]
+  }
+}

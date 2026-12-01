@@ -11,15 +11,23 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"vael/internal/core"
 )
 
-type projectOpenPrompt struct{ root string }
+type projectOpenPrompt struct {
+	root       string
+	connection *core.Connection
+}
 
-func (a *app) chooseProjectWindow(root string) {
+func (a *app) chooseProjectWindow(root string, connection ...*core.Connection) {
 	if filepath.Clean(root) == filepath.Clean(a.root) {
 		return
 	}
-	a.projectOpenPrompt = &projectOpenPrompt{root: root}
+	prompt := &projectOpenPrompt{root: root}
+	if len(connection) > 0 {
+		prompt.connection = connection[0]
+	}
+	a.projectOpenPrompt = prompt
 }
 
 func (a *app) projectOpenPromptView(c *ui.Context, p palette) {
@@ -38,13 +46,17 @@ func (a *app) projectOpenPromptView(c *ui.Context, p palette) {
 				if ui.Button(c, "取消").Clicked() {
 					open = false
 				}
-				if ui.Button(c, "新建窗口").Clicked() {
+				if prompt.connection == nil && ui.Button(c, "新建窗口").Clicked() {
 					open = false
 					a.launchWindow(prompt.root)
 				}
 				if ui.PrimaryButton(c, "使用当前窗口").Clicked() {
 					open = false
-					a.openProject(prompt.root)
+					if prompt.connection == nil {
+						a.openProjectLocal(prompt.root)
+					} else {
+						a.openProject(prompt.root)
+					}
 				}
 			})
 		})

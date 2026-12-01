@@ -103,7 +103,7 @@ func (a *app) debugConfigsForMenu() []dapConfig {
 	if len(configs) == 0 {
 		language := ""
 		if active := a.active(); active != nil {
-			language = languageOf(active.path)
+			language = a.dapLanguageOf(active.path)
 		}
 		configs = a.dapTemplateConfigs(language)
 		if len(configs) == 0 {

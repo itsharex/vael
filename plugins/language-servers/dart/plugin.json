@@ -1,0 +1,27 @@
+{
+  "name": "dart",
+  "version": "0.1.0",
+  "description": "Dart LSP：Dart SDK 内置 language-server（需要 Dart SDK）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "dart",
+        "name": "Dart Analysis Server",
+        "command": "dart language-server --protocol=lsp",
+        "extensions": [
+          ".dart"
+        ],
+        "install": {
+          "label": "macOS：brew install dart-sdk",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install dart-sdk"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

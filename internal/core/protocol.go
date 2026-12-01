@@ -58,11 +58,12 @@ const (
 	FeatureLSP           = "lsp"            // language servers the editor speaks to
 	FeatureDAP           = "dap"            // debug adapters the editor speaks to
 	FeatureReadBytes     = "readbytes"      // a file's bytes, for previews of images and binary files
+	FeatureWriteBytes    = "writebytes"     // binary files written by the editor in the target environment
 	FeatureSearchOptions = "search.options" // regex and whole-word search and replacement
 )
 
 // RequiredFeatures are what the editor needs of a core.
-var RequiredFeatures = []string{FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureReadBytes}
+var RequiredFeatures = []string{FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureReadBytes, FeatureWriteBytes}
 
 // The codes of the errors the core reports.
 const (

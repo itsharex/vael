@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"vael/internal/core"
+	"vael/internal/workspace"
 )
 
 // Language servers: the editor speaks LSP to them, and the core runs them
@@ -28,20 +29,21 @@ type lspServer struct {
 	Name       string
 	Command    string
 	Extensions []string
+	Install    *workspace.PluginDebuggerInstall
 }
 
-// lspRegistry are the servers the editor offers, as the servers of an IDE
-// are offered: a project may change the command of one, or turn it off.
-var lspRegistry = []lspServer{
-	{Language: "go", Name: "gopls", Command: "gopls", Extensions: []string{".go"}},
-	{Language: "typescript", Name: "typescript-language-server", Command: "typescript-language-server --stdio",
-		Extensions: []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}},
-	{Language: "rust", Name: "rust-analyzer", Command: "rust-analyzer", Extensions: []string{".rs"}},
-	{Language: "python", Name: "pyright", Command: "pyright-langserver --stdio",
-		Extensions: []string{".py", ".pyi"}},
-	{Language: "c", Name: "clangd", Command: "clangd",
-		Extensions: []string{".c", ".h", ".cc", ".cpp", ".cxx", ".hpp"}},
-	{Language: "lua", Name: "lua-language-server", Command: "lua-language-server", Extensions: []string{".lua"}},
+// lspServers returns the language servers contributed by enabled plugins.
+func (a *app) lspServers() []lspServer {
+	var servers []lspServer
+	for _, item := range a.plugins {
+		if item == nil || item.disabled || item.err != "" {
+			continue
+		}
+		for _, spec := range item.manifest.Contributes.LanguageServers {
+			servers = append(servers, lspServer{Language: spec.Language, Name: spec.Name, Command: spec.Command, Extensions: spec.Extensions, Install: spec.Install})
+		}
+	}
+	return servers
 }
 
 // lspSetting is what a language does with its server: whether it starts
@@ -61,7 +63,7 @@ type lspSettings struct {
 func (a *app) loadLSPSettings() {
 	a.lspSet = lspSettings{Languages: map[string]lspSetting{}}
 	a.lspOn, a.lspCmd = map[string]bool{}, map[string]*string{}
-	for _, server := range lspRegistry {
+	for _, server := range a.lspServers() {
 		a.lspSet.Languages[server.Language] = lspSetting{Enabled: true, Command: server.Command}
 	}
 	a.bindLSPSettings()
@@ -88,7 +90,7 @@ func (a *app) loadLSPSettings() {
 // a language, and the command it starts.
 func (a *app) bindLSPSettings() {
 	a.lspOn, a.lspCmd = map[string]bool{}, map[string]*string{}
-	for _, server := range lspRegistry {
+	for _, server := range a.lspServers() {
 		setting, ok := a.lspSet.Languages[server.Language]
 		if !ok {
 			setting = lspSetting{Enabled: true, Command: server.Command}
@@ -144,8 +146,8 @@ func (a *app) lspServerFor(path string) *lspServer {
 		return nil
 	}
 	ext := strings.ToLower(filepath.Ext(path))
-	for i := range lspRegistry {
-		server := &lspRegistry[i]
+	for _, candidate := range a.lspServers() {
+		server := &candidate
 		for _, known := range server.Extensions {
 			if ext != known {
 				continue
@@ -165,7 +167,7 @@ func (a *app) lspCommand(language string) (string, []string) {
 	setting := a.lspSet.Languages[language]
 	line := strings.TrimSpace(setting.Command)
 	if line == "" {
-		for _, server := range lspRegistry {
+		for _, server := range a.lspServers() {
 			if server.Language == language {
 				line = server.Command
 			}
@@ -225,7 +227,7 @@ func (a *app) lspSessionFor(language string) *lspSession {
 		return nil
 	}
 	var server lspServer
-	for _, known := range lspRegistry {
+	for _, known := range a.lspServers() {
 		if known.Language == language {
 			server = known
 		}
@@ -675,9 +677,9 @@ func normalizeURI(uri string) string {
 }
 
 // languageOf is the language of a file, for a server.
-func languageOf(path string) string {
+func (a *app) languageOf(path string) string {
 	ext := strings.ToLower(filepath.Ext(path))
-	for _, server := range lspRegistry {
+	for _, server := range a.lspServers() {
 		for _, known := range server.Extensions {
 			if ext == known {
 				return server.Language
@@ -838,7 +840,7 @@ func (a *app) lspOpenFiles(session *lspSession) {
 		if tab.state == nil || tab.diff != nil {
 			continue
 		}
-		if a.lspServerFor(tab.path) == nil || languageOf(tab.path) != session.language {
+		if a.lspServerFor(tab.path) == nil || a.languageOf(tab.path) != session.language {
 			continue
 		}
 		session.didOpen(tab.path, tab.state.Buffer.String(), tab.state.Buffer.Version())
@@ -1376,11 +1378,12 @@ func (a *app) lspSettingsView(c *ui.Context, p palette) {
 	if a.lspOn == nil {
 		a.bindLSPSettings()
 	}
+	goos, _ := a.registryPlatform()
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
 		ui.Text(c, "语言服务器用 LSP 提供补全、悬停、转到定义与格式化。"+
 			"它在项目所在的机器上运行：远端项目就在远端启动。").
 			FontSize(10.5).TextColor(p.muted)
-		for _, server := range lspRegistry {
+		for _, server := range a.lspServers() {
 			server := server
 			on := a.lspOn[server.Language]
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
@@ -1397,10 +1400,31 @@ func (a *app) lspSettingsView(c *ui.Context, p palette) {
 					if status := a.lspServerState(server.Language); status != "" {
 						ui.Text(c, status).FontSize(10).TextColor(p.muted)
 					}
+					if server.Install != nil && (server.Install.Download != nil || lspInstallCommand(server.Install, goos) != "") {
+						label := "安装工具"
+						if a.lspInstallBusy == server.Language {
+							label = "安装中…"
+						}
+						if quiet(c, label, a.lspInstallBusy != "", p) {
+							a.lspInstall(server)
+						}
+					}
 				})
 				if buffer, ok := a.lspCmd[server.Language]; ok && buffer != nil {
 					ui.TextInput(c, buffer).FillWidth().Height(26).Padding(2, 6).
 						Placeholder("启动命令").Label(server.Name + " 启动命令")
+				}
+				if server.Install != nil {
+					installLabel := server.Install.Label
+					if installLabel == "" {
+						installLabel = lspInstallCommand(server.Install, goos)
+					}
+					if installLabel == "" && server.Install.Download != nil {
+						installLabel = "下载并校验工具包"
+					}
+					if installLabel != "" {
+						ui.Text(c, "安装："+installLabel).FontSize(9.5).TextColor(p.muted)
+					}
 				}
 			})
 		}
@@ -1488,7 +1512,7 @@ func (a *app) lspMenu(c *ui.Context, p palette) {
 			ui.Text(c, "设置没有读入：语言服务器不可用。").FontSize(10.5).
 				TextColor(p.muted).Padding(4, 6)
 		}
-		for _, server := range lspRegistry {
+		for _, server := range a.lspServers() {
 			server := server
 			setting, known := a.lspSet.Languages[server.Language]
 			if !known {

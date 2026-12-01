@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"time"
 
 	"vael/internal/workspace"
@@ -92,6 +93,9 @@ func (c *Client) Save(ctx context.Context, path, original, text string) (workspa
 // WriteFile writes a file the editor generates, making the folders of it.
 func (c *Client) WriteFile(ctx context.Context, path, text string) error {
 	return c.transport.Call(ctx, "writefile", params{Path: path, Text: text}, nil)
+}
+func (c *Client) WriteBytes(ctx context.Context, path string, data []byte, mode os.FileMode) error {
+	return c.transport.Call(ctx, "writebytes", params{Path: path, Data: data, Mode: uint32(mode.Perm())}, nil)
 }
 func (c *Client) Create(ctx context.Context, root, name string, directory bool) error {
 	return c.transport.Call(ctx, "create", params{Root: root, Name: name, Directory: directory}, nil)

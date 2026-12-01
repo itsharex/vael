@@ -9,6 +9,7 @@
         "type": "go",
         "label": "Go (Delve)",
         "languages": ["go"],
+        "extensions": [".go"],
         "command": "dlv",
         "args": ["dap", "--listen=127.0.0.1:%d"],
         "install": {

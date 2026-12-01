@@ -162,6 +162,20 @@ func WriteFile(path, text string) error {
 	return os.WriteFile(path, []byte(text), 0o644)
 }
 
+// WriteBytes writes binary data and creates the containing directories.
+func WriteBytes(path string, data []byte, mode os.FileMode) error {
+	if mode == 0 {
+		mode = 0o644
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, mode); err != nil {
+		return err
+	}
+	return os.Chmod(path, mode)
+}
+
 func Create(root, name string, directory bool) error {
 	if name == "" || filepath.IsAbs(name) || filepath.Base(name) != name || name == "." || name == ".." {
 		return fmt.Errorf("请输入不含路径分隔符的名称")

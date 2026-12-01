@@ -98,8 +98,8 @@ func (a *app) openCommitDiff(hash, subject string) {
 					return
 				}
 				before, after := editor.NewBuffer(old), editor.NewBuffer(next)
-				before.SetLanguage(editor.LanguageFor(file.original))
-				after.SetLanguage(editor.LanguageFor(file.path))
+				before.SetLanguage(a.languageForFile(file.original))
+				after.SetLanguage(a.languageForFile(file.path))
 				f.diff = &editor.DiffState{Old: before, New: after, Layout: editor.DiffSplit, FitContent: true}
 			})
 		}

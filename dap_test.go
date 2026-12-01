@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"vael/internal/core"
+	"vael/internal/workspace"
 )
 
 // TestDAPHelper is the debug adapter the test in dap_test.go starts: it speaks DAP
@@ -181,13 +182,13 @@ func TestDebugSessionStopsAtBreakpoint(t *testing.T) {
 
 	// The adapter of the test is the test binary itself, which starts a session on
 	// the port the editor chose.
-	debugAdapters = append(debugAdapters, dapAdapter{
-		Language: "go", Type: "fakedap", Name: "Fake",
-		Command: os.Args[0], Args: []string{"-test.run=TestDAPHelper", "--", "%d"},
-	})
-	defer func() { debugAdapters = debugAdapters[:len(debugAdapters)-1] }()
-
 	a, queue := testDispatchApp(t)
+	var manifest workspace.PluginManifest
+	manifestJSON := `{"name":"test-fake-dap","api":1,"contributes":{"debuggers":[{"type":"fakedap","label":"Fake","languages":["go"],"extensions":[".go"],"command":` + strconv.Quote(os.Args[0]) + `,"args":["-test.run=TestDAPHelper","--","%d"]}]}}`
+	if err := json.Unmarshal([]byte(manifestJSON), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	a.plugins = append(a.plugins, &plugin{manifest: manifest, app: a})
 	a.useProject(core.NewLocal(), nil, root)
 	pumpUntil(t, queue, func() bool { return len(a.entries[a.root]) > 0 })
 

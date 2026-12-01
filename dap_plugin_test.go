@@ -36,8 +36,14 @@ func pluginWithDebugger(t *testing.T, manifest string) (*app, chan func()) {
 		t.Fatal(err)
 	}
 	a.loadPlugins()
-	if len(a.plugins) != 1 || a.plugins[0].err != "" {
-		t.Fatalf("plugin: %+v", a.plugins)
+	var found bool
+	for _, item := range a.plugins {
+		if item.manifest.Name == "Go 调试" {
+			found = item.err == ""
+		}
+	}
+	if !found {
+		t.Fatalf("plugin was not loaded: %+v", a.plugins)
 	}
 	return a, queue
 }
@@ -76,10 +82,6 @@ func TestPluginDebuggerIsAManifestOfData(t *testing.T) {
 	}
 	if adapter.Name != "Go (Delve，插件)" || adapter.plugin != "Go 调试" {
 		t.Fatalf("adapter: %+v", adapter)
-	}
-	// The plugin of the type the editor knows takes its place.
-	if adapter.builtin {
-		t.Fatal("the plugin did not replace the editor's adapter")
 	}
 	if adapter.Install == nil || !strings.Contains(adapter.Install.Command, "go install") {
 		t.Fatalf("install: %+v", adapter.Install)
@@ -290,9 +292,9 @@ func TestTheExampleDebuggerPluginLoads(t *testing.T) {
 
 func TestTemplatesFollowTheLanguageOfTheFile(t *testing.T) {
 	manifest := `{"name":"Go 调试","api":1,"contributes":{"debuggers":[{
-		"type":"godap","label":"Go","command":"dlv","languages":["go"],
+		"type":"godap","label":"Go","command":"dlv","languages":["go"],"extensions":[".go"],
 		"configurations":[{"name":"插件默认","request":"launch","program":"${workspaceFolder}"}]},
-		{"type":"pydap","label":"Python","command":"debugpy","languages":["python"],
+		{"type":"pydap","label":"Python","command":"debugpy","languages":["python"],"extensions":[".py"],
 		"configurations":[{"name":"Python 默认","request":"launch","program":"${file}"}]}]}}`
 	a, _ := pluginWithDebugger(t, manifest)
 	a.root = "/proj"
@@ -315,8 +317,7 @@ func TestTemplatesFollowTheLanguageOfTheFile(t *testing.T) {
 }
 
 func TestThePanelShowsTheInstalls(t *testing.T) {
-	a := newApp()
-	defer a.shutdown()
+	a, _ := pluginWithDebugger(t, `{"name":"Go 调试","api":1,"contributes":{"debuggers":[{"type":"go","label":"Go (Delve)","languages":["go"],"command":"dlv","install":{"command":"go install github.com/go-delve/delve/cmd/dlv@latest"}}]}}`)
 	a.root = t.TempDir()
 	a.showBottom, a.bottomTab = true, "debug"
 	a.debugInstallOpen = true

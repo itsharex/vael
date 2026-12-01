@@ -1,0 +1,28 @@
+{
+  "name": "kotlin",
+  "version": "0.1.0",
+  "description": "Kotlin LSP：kotlin-language-server（需要 JDK 与 Kotlin Language Server）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "kotlin",
+        "name": "Kotlin Language Server",
+        "command": "kotlin-language-server",
+        "extensions": [
+          ".kt",
+          ".kts"
+        ],
+        "install": {
+          "label": "macOS：brew install kotlin-language-server",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install kotlin-language-server"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

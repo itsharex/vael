@@ -1,0 +1,29 @@
+{
+  "name": "typescript",
+  "version": "0.1.0",
+  "description": "TypeScript 与 JavaScript LSP：typescript-language-server。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "typescript",
+        "name": "TypeScript Language Server",
+        "command": "typescript-language-server --stdio",
+        "extensions": [
+          ".ts",
+          ".tsx",
+          ".js",
+          ".jsx",
+          ".mjs",
+          ".cjs",
+          ".mts",
+          ".cts"
+        ],
+        "install": {
+          "label": "npm install --global typescript typescript-language-server",
+          "command": "npm install --global typescript typescript-language-server"
+        }
+      }
+    ]
+  }
+}

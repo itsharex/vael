@@ -1,0 +1,24 @@
+{
+  "name": "bash",
+  "version": "0.1.0",
+  "description": "Bash LSP：bash-language-server（需要 Node.js 与 bash-language-server）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "shellscript",
+        "name": "Bash Language Server",
+        "command": "bash-language-server start",
+        "extensions": [
+          ".sh",
+          ".bash",
+          ".zsh"
+        ],
+        "install": {
+          "label": "npm install --global bash-language-server",
+          "command": "npm install --global bash-language-server"
+        }
+      }
+    ]
+  }
+}

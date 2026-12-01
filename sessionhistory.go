@@ -31,8 +31,10 @@ func (a *app) agentHistoryButton(c *ui.Context, p palette) {
 	if b.Clicked() {
 		if open {
 			a.agentHistoryOpen = false
+			a.agentImportOpen = false
 		} else {
 			a.agentHistoryOpen = true
+			a.agentImportOpen = false
 			a.loadAgentSessions()
 		}
 	}
@@ -46,7 +48,20 @@ func (a *app) agentHistoryButton(c *ui.Context, p palette) {
 func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 	ui.Column(c).Width(340).Padding(6).Gap(2).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "会话历史").FontSize(11.5).FontWeight(650).TextColor(p.text).Grow(1)
+			if a.agentImportOpen {
+				ui.Text(c, "导入会话").FontSize(11.5).FontWeight(650).TextColor(p.text).Grow(1)
+				if quiet(c, "返回", false, p) {
+					a.agentImportOpen = false
+				}
+			} else {
+				ui.Text(c, "会话历史").FontSize(11.5).FontWeight(650).TextColor(p.text).Grow(1)
+				if a.agentConn != nil && a.agentCanList && quiet(c, "导入会话", false, p) {
+					a.agentImportOpen = true
+					if !a.agentSessionsLoaded {
+						a.loadAgentSessions()
+					}
+				}
+			}
 			if quiet(c, "刷新", false, p) {
 				a.loadAgentSessions()
 			}
@@ -62,13 +77,23 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 			ui.Text(c, "读取中…").FontSize(10).TextColor(p.muted).Padding(4, 4)
 		case a.agentHistoryErr != "":
 			ui.Text(c, a.agentHistoryErr).FontSize(10).TextColor(p.danger).Padding(4, 4)
+		case a.agentImportOpen && len(a.agentAvailableSessions) == 0:
+			ui.Text(c, "Agent 没有可导入的会话。").FontSize(10).TextColor(p.muted).Padding(4, 4)
+		case a.agentImportOpen:
+			ui.Scroll(c).FillWidth().MaxHeight(340).Children(func() {
+				ui.Column(c).FillWidth().Gap(1).Children(func() {
+					for _, session := range a.agentAvailableSessions {
+						a.agentImportRow(c, p, session)
+					}
+				})
+			})
 		case len(a.agentSessions) == 0:
 			ui.Text(c, "这个项目里还没有由 Vael 创建的历史会话。").FontSize(10).TextColor(p.muted).Padding(4, 4)
 		default:
 			now := time.Now()
 			var pinned []acpSessionInfo
 			for _, session := range a.agentSessions {
-				if a.chatMetaOf(session.SessionID).Pinned {
+				if a.chatMetaOf(session.SessionID, session.Agent).Pinned {
 					pinned = append(pinned, session)
 				}
 			}
@@ -83,7 +108,7 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 					for _, period := range chatPeriods {
 						var group []acpSessionInfo
 						for _, session := range a.agentSessions {
-							if a.chatMetaOf(session.SessionID).Pinned {
+							if a.chatMetaOf(session.SessionID, session.Agent).Pinned {
 								continue
 							}
 							if chatPeriod(session.UpdatedAt, now) == period {
@@ -101,11 +126,45 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 				})
 			})
 		}
-		if !a.agentCanLoad {
+		if !a.agentImportOpen && !a.agentCanLoad {
 			ui.Text(c, "这个 Agent 不支持加载历史会话。").FontSize(9.5).
 				TextColor(p.muted).Padding(4, 2)
 		}
 	})
+}
+
+func (a *app) agentImportRow(c *ui.Context, p palette, session acpSessionInfo) {
+	meta := a.chatMetaOf(session.SessionID, session.Agent)
+	ui.Row(c).FillWidth().Height(38).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			title := strings.TrimSpace(session.Title)
+			if title == "" {
+				title = shortSessionID(session.SessionID)
+			}
+			ui.Text(c, title).FontSize(11).TextColor(p.text).SingleLine().Ellipsis("…")
+			ui.Text(c, shortSessionID(session.SessionID)+" · "+sessionWhen(session.UpdatedAt)).
+				FontSize(9).TextColor(p.muted).SingleLine().Ellipsis("…")
+		})
+		if meta.CreatedByVael {
+			ui.Text(c, "已导入").FontSize(9.5).TextColor(p.muted)
+		} else if quiet(c, "导入", false, p) {
+			a.importAgentSession(session)
+		}
+	})
+}
+
+func (a *app) importAgentSession(session acpSessionInfo) {
+	agent := session.Agent
+	if agent == "" {
+		agent = a.agentActiveName
+	}
+	meta := a.chatMetaOf(session.SessionID, agent)
+	meta.Agent = agent
+	meta.SessionID = session.SessionID
+	meta.CreatedByVael = true
+	a.setChatMeta(session.SessionID, meta, agent)
+	a.agentSessions = a.vaelChatSessions(a.agentAvailableSessions)
+	a.agentImportOpen = false
 }
 
 // agentHistoryHeader is one group of the history list.
@@ -121,14 +180,14 @@ func (a *app) agentHistoryHeader(c *ui.Context, p palette, label string, count i
 // written, whether it is open and pinned, and what a right click offers.
 func (a *app) agentHistoryRow(c *ui.Context, p palette, session acpSessionInfo) {
 	title := a.chatTitleOfSession(session)
-	meta := a.chatMetaOf(session.SessionID)
+	meta := a.chatMetaOf(session.SessionID, session.Agent)
 	b := ui.ButtonBase(c).FillWidth().Height(38).Padding(0, 8).Gap(6).
 		Radius(5).AlignItems(ui.Center).Label("打开 " + title)
 	if b.Hovered() {
 		b.Background(p.edge)
 	}
 	b.Children(func() {
-		meta := a.chatMetaOf(session.SessionID)
+		meta := a.chatMetaOf(session.SessionID, session.Agent)
 		logo := a.agentTabLogo(&chatTab{agent: meta.Agent})
 		ui.Icon(c, logo).Size(13, 13).Shrink(0).TextColor(p.accent)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
@@ -153,10 +212,10 @@ func (a *app) agentHistoryRow(c *ui.Context, p palette, session acpSessionInfo) 
 			label = "取消置顶"
 		}
 		if m.Item(label).Chosen() {
-			a.toggleChatPin(session.SessionID)
+			a.toggleChatPin(session.SessionID, session.Agent)
 		}
 		if m.Item("重命名…").Chosen() {
-			a.chatRename = &chatRenamePrompt{session: session.SessionID, value: title}
+			a.chatRename = &chatRenamePrompt{session: session.SessionID, agent: session.Agent, value: title}
 		}
 		if a.agentCanFork {
 			if m.Item("分叉对话…").Chosen() {
@@ -179,11 +238,31 @@ func (a *app) loadAgentSessions() {
 	a.agentHistoryLoading = true
 	a.agentHistoryErr = ""
 	conn, run, cwd := a.agentConn, a.agentRun, a.root
+	agent := a.agentActiveName
+	if agent == "" {
+		agent = a.chosenAgentName()
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		var list acpSessionList
-		err := conn.call(ctx, "session/list", map[string]any{"cwd": cwd}, &list)
+		var sessions []acpSessionInfo
+		cursor := ""
+		var err error
+		for page := 0; page < 1000; page++ {
+			params := map[string]any{"cwd": cwd}
+			if cursor != "" {
+				params["cursor"] = cursor
+			}
+			var list acpSessionList
+			if err = conn.call(ctx, "session/list", params, &list); err != nil {
+				break
+			}
+			sessions = append(sessions, list.Sessions...)
+			if list.Next == "" || list.Next == cursor {
+				break
+			}
+			cursor = list.Next
+		}
 		a.update(func() {
 			if run != a.agentRun {
 				return
@@ -195,11 +274,15 @@ func (a *app) loadAgentSessions() {
 				return
 			}
 			a.agentSessionsLoaded = true
-			sessions := a.vaelChatSessions(list.Sessions)
-			sort.SliceStable(sessions, func(i, j int) bool {
-				return sessions[i].UpdatedAt > sessions[j].UpdatedAt
+			for i := range sessions {
+				sessions[i].Agent = agent
+			}
+			a.agentAvailableSessions = sessions
+			imported := a.vaelChatSessions(sessions)
+			sort.SliceStable(imported, func(i, j int) bool {
+				return imported[i].UpdatedAt > imported[j].UpdatedAt
 			})
-			a.agentSessions = sessions
+			a.agentSessions = imported
 		})
 	}()
 }

@@ -1,0 +1,46 @@
+{
+  "name": "dotenv",
+  "version": "0.1.0",
+  "description": ".env 文件语法高亮，包含变量名、赋值符、字符串和注释。",
+  "api": 1,
+  "contributes": {
+    "languages": [
+      {
+        "name": "Dotenv",
+        "extensions": [
+          ".env"
+        ],
+        "filenames": [
+          ".env",
+          ".env.local",
+          ".env.development",
+          ".env.production"
+        ],
+        "lineComment": "#",
+        "strings": [
+          {
+            "open": "\"",
+            "escape": "\\"
+          },
+          {
+            "open": "'"
+          }
+        ],
+        "rules": [
+          {
+            "scope": "property",
+            "pattern": "[A-Za-z_][A-Za-z0-9_]*\\s*="
+          },
+          {
+            "scope": "variable",
+            "pattern": "\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?"
+          },
+          {
+            "scope": "number",
+            "pattern": "[0-9]+(?:\\.[0-9]+)?"
+          }
+        ]
+      }
+    ]
+  }
+}

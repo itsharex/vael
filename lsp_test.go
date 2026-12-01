@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"vael/internal/core"
+	"vael/internal/workspace"
 )
 
 // TestLSPHelper is the language server the test in lsp_test.go starts: a
@@ -172,6 +173,11 @@ func lspTestApp(t *testing.T, root string) (*app, chan func()) {
 	t.Helper()
 	a, queue := testDispatchApp(t)
 	command := "VAEL_LSP_SERVER=1 " + os.Args[0] + " -test.run=TestLSPHelper"
+	var goPlugin workspace.PluginManifest
+	if err := json.Unmarshal([]byte(`{"name":"test-go","api":1,"contributes":{"languageServers":[{"language":"go","name":"gopls","command":"gopls","extensions":[".go"]}]}}`), &goPlugin); err != nil {
+		t.Fatal(err)
+	}
+	a.plugins = append(a.plugins, &plugin{manifest: goPlugin})
 	a.lspSet = lspSettings{Languages: map[string]lspSetting{
 		"go":         {Enabled: true, Command: command},
 		"typescript": {Enabled: false, Command: "typescript-language-server --stdio"},
@@ -182,6 +188,24 @@ func lspTestApp(t *testing.T, root string) (*app, chan func()) {
 	a.useProject(core.NewLocal(), nil, root)
 	pumpUntil(t, queue, func() bool { return len(a.entries[a.root]) > 0 })
 	return a, queue
+}
+
+func pumpLSPDiagnostics(t *testing.T, queue chan func(), a *app, tab *fileTab) {
+	t.Helper()
+	timeout := time.NewTimer(5 * time.Second)
+	defer timeout.Stop()
+	for len(tab.state.Diagnostics()) == 0 {
+		select {
+		case fn := <-queue:
+			fn()
+		case <-timeout.C:
+			if session := a.lsps["go"]; session != nil {
+				status, err, problems := session.state()
+				t.Fatalf("LSP diagnostics did not arrive: status=%q error=%q problems=%d command=%q", status, err, problems, a.lspSet.Languages["go"].Command)
+			}
+			t.Fatalf("LSP diagnostics did not arrive: no Go session; command=%q", a.lspSet.Languages["go"].Command)
+		}
+	}
 }
 
 // pumpTexts runs the editor and the work it queued until the window shows
@@ -223,7 +247,7 @@ func TestTheLanguageServerAnswersTheEditor(t *testing.T) {
 	tab := a.tabOf(root + "/main.go")
 
 	// The server starts with the file, and tells of what it found.
-	pumpUntil(t, queue, func() bool { return len(tab.state.Diagnostics()) > 0 })
+	pumpLSPDiagnostics(t, queue, a, tab)
 	diagnostics := tab.state.Diagnostics()
 	if diagnostics[0].Message != "假的错误" || diagnostics[0].Source != "fake" {
 		t.Fatalf("diagnostics: %+v", diagnostics)
@@ -261,6 +285,33 @@ func TestTheLanguageServerAnswersTheEditor(t *testing.T) {
 	}
 }
 
+func TestPluginLanguageServerAnswersTheEditor(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(root+"/main.zig", []byte("const std = @import(\"std\");\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, queue := lspTestApp(t, root)
+	var manifest workspace.PluginManifest
+	if err := json.Unmarshal([]byte(`{"name":"zig-lsp","api":1,"contributes":{"languageServers":[{"language":"zig","name":"zls","command":"VAEL_LSP_SERVER=1 `+os.Args[0]+` -test.run=TestLSPHelper","extensions":[".zig"]}]}}`), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	a.plugins = append(a.plugins, &plugin{manifest: manifest})
+	a.lspSet.Languages["zig"] = lspSetting{Enabled: true, Command: manifest.Contributes.LanguageServers[0].Command}
+	a.bindLSPSettings()
+	a.openFile(root + "/main.zig")
+	pumpUntil(t, queue, func() bool {
+		tab := a.tabOf(root + "/main.zig")
+		return tab != nil && len(tab.state.Diagnostics()) > 0
+	})
+	tab := a.tabOf(root + "/main.zig")
+	if tab == nil || len(tab.state.Diagnostics()) == 0 || tab.state.Diagnostics()[0].Message != "假的错误" {
+		t.Fatalf("plugin language server diagnostics: %+v", tab)
+	}
+	if server := a.lspServerFor(tab.path); server == nil || server.Name != "zls" {
+		t.Fatalf("plugin language server was not selected: %+v", server)
+	}
+}
+
 func TestTheLanguageServersOpenFromTheBar(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(root+"/main.go", []byte("package main\n\nfunc main() {\n}\n"), 0o644); err != nil {
@@ -271,7 +322,7 @@ func TestTheLanguageServersOpenFromTheBar(t *testing.T) {
 	a.openFile(root + "/main.go")
 	pumpUntil(t, queue, func() bool { return a.tabOf(root+"/main.go") != nil })
 	tab := a.tabOf(root + "/main.go")
-	pumpUntil(t, queue, func() bool { return len(tab.state.Diagnostics()) > 0 })
+	pumpLSPDiagnostics(t, queue, a, tab)
 
 	tt := ui.NewTester(a.view, 1280, 840)
 	tt.Frame()

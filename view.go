@@ -697,6 +697,7 @@ func (a *app) view(c *ui.Context) {
 	a.dialogs(c, p)
 	a.projectPromptView(c, p)
 	a.projectOpenPromptView(c, p)
+	a.remoteProjectPickerView(c, p)
 	a.clonePromptView(c, p)
 	a.branchPromptView(c, p)
 	a.branchRenamePromptView(c, p)

@@ -68,9 +68,12 @@ func fetchPluginStore(ctx context.Context, url string) ([]workspace.PluginStoreE
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("读取插件索引失败：%s", resp.Status)
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20+1))
 	if err != nil {
 		return nil, fmt.Errorf("读取插件索引失败：%w", err)
+	}
+	if len(data) > 8<<20 {
+		return nil, errors.New("插件索引超过 8 MiB")
 	}
 	var index struct {
 		Plugins []workspace.PluginStoreEntry `json:"plugins"`
@@ -82,6 +85,19 @@ func fetchPluginStore(ctx context.Context, url string) ([]workspace.PluginStoreE
 			return nil, fmt.Errorf("插件索引不是合法的 JSON：%w", err)
 		}
 		index.Plugins = list
+	}
+	seen := make(map[string]bool, len(index.Plugins))
+	for _, entry := range index.Plugins {
+		if entry.ID == "" || entry.ID != strings.TrimSpace(entry.ID) || strings.ContainsAny(entry.ID, `/\\`) || entry.ID == "." || entry.ID == ".." {
+			return nil, fmt.Errorf("插件索引含有无效的 ID：%q", entry.ID)
+		}
+		if seen[entry.ID] {
+			return nil, fmt.Errorf("插件索引含有重复的 ID：%s", entry.ID)
+		}
+		seen[entry.ID] = true
+		if entry.URL == "" {
+			return nil, fmt.Errorf("插件 %s 没有下载地址", entry.ID)
+		}
 	}
 	return index.Plugins, nil
 }
@@ -111,19 +127,18 @@ func (a *app) installPluginFromStore(entry workspace.PluginStoreEntry) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("下载失败：%s", resp.Status)
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, pluginPackageLimit+1))
 	if err != nil {
 		return fmt.Errorf("下载失败：%w", err)
+	}
+	if len(data) > pluginPackageLimit {
+		return fmt.Errorf("插件包超过 %d MiB 的限制", pluginPackageLimit>>20)
 	}
 	if entry.SHA256 != "" && !verifySHA(data, entry.SHA256) {
 		return errors.New("下载的插件包校验失败")
 	}
-	if err := a.installPluginPackage(data, url); err != nil {
+	if err := a.installPluginPackageExpected(data, url, entry.ID, entry.Version); err != nil {
 		return err
-	}
-	// The package must be what its entry in the index says it is.
-	if entry.Version != "" && a.installedVersion(entry.ID) != entry.Version {
-		return fmt.Errorf("包里的版本与索引里的 %s 不一致", entry.Version)
 	}
 	return nil
 }
@@ -143,7 +158,7 @@ func (a *app) installedVersion(name string) string {
 func (a *app) pluginStoreView(c *ui.Context, p palette) {
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Text(c, "插件商店").FontSize(11.5).FontWeight(650).TextColor(p.text)
-		ui.Text(c, "填一个索引地址（JSON，里面是插件的清单），编辑器会隔一段时间读一次，装插件时校验 SHA-256。").
+		ui.Text(c, "浏览插件索引。插件包可用 SHA-256 校验；安装前会核对清单名称和版本。").
 			FontSize(10).TextColor(p.muted)
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
 			input := ui.TextInput(c, &a.pluginStore.URL).Grow(1).MinWidth(0).
@@ -155,13 +170,20 @@ func (a *app) pluginStoreView(c *ui.Context, p palette) {
 				a.loadPluginStore(true)
 			}
 		})
+		ui.TextInput(c, &a.pluginStoreQuery).FillWidth().Placeholder("搜索插件名称、ID 或说明")
 		if a.pluginStoreLoading {
 			ui.Text(c, "读取中…").FontSize(10).TextColor(p.muted)
 		}
 		if a.pluginStoreErr != "" {
 			ui.Text(c, a.pluginStoreErr).FontSize(10).TextColor(p.danger)
 		}
+		shown := 0
 		for _, entry := range a.pluginStore.Plugins {
+			query := strings.ToLower(strings.TrimSpace(a.pluginStoreQuery))
+			if query != "" && !strings.Contains(strings.ToLower(entry.ID+" "+entry.Name+" "+entry.Description), query) {
+				continue
+			}
+			shown++
 			entry := entry
 			installed := a.installedVersion(entry.ID)
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 2).Children(func() {
@@ -198,6 +220,9 @@ func (a *app) pluginStoreView(c *ui.Context, p palette) {
 					}()
 				}
 			})
+		}
+		if shown == 0 && len(a.pluginStore.Plugins) > 0 {
+			ui.Text(c, "没有匹配的插件。").FontSize(10).TextColor(p.muted)
 		}
 	})
 }

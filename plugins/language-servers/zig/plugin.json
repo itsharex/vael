@@ -1,0 +1,32 @@
+{
+  "name": "zig",
+  "version": "0.1.0",
+  "description": "Zig LSP：Zig Language Server（需要 zls）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "zig",
+        "name": "Zig Language Server",
+        "command": "zls",
+        "extensions": [
+          ".zig",
+          ".zon"
+        ],
+        "install": {
+          "label": "通过系统包管理器安装 zls",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install zls"
+            },
+            {
+              "os": "windows",
+              "command": "scoop install zls"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

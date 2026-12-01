@@ -1,0 +1,47 @@
+{
+  "name": "netcoredbg",
+  "version": "0.1.0",
+  "description": ".NET DAP：Samsung NetCoreDbg（需要 .NET Runtime 与 netcoredbg）。",
+  "api": 1,
+  "contributes": {
+    "debuggers": [
+      {
+        "type": "coreclr",
+        "label": ".NET (NetCoreDbg)",
+        "languages": [
+          "csharp",
+          "fsharp",
+          "vb"
+        ],
+        "extensions": [
+          ".cs",
+          ".fs",
+          ".vb"
+        ],
+        "command": "netcoredbg",
+        "args": [
+          "--interpreter=vscode",
+          "--server=%d"
+        ],
+        "install": {
+          "label": "Windows：scoop install netcoredbg",
+          "commands": [
+            {
+              "os": "windows",
+              "command": "scoop install netcoredbg"
+            }
+          ]
+        },
+        "configurations": [
+          {
+            "name": ".NET：编辑 DLL 路径后启动",
+            "type": "coreclr",
+            "request": "launch",
+            "program": "${workspaceFolder}/bin/Debug/net8.0/YourApp.dll",
+            "cwd": "${workspaceFolder}"
+          }
+        ]
+      }
+    ]
+  }
+}

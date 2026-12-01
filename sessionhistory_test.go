@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"vael/internal/workspace"
 )
 
 func TestTheAgentHistoryListsAndLoads(t *testing.T) {
@@ -12,6 +13,7 @@ func TestTheAgentHistoryListsAndLoads(t *testing.T) {
 	if !a.agentCanList || !a.agentCanLoad {
 		t.Fatalf("the capabilities: list=%v load=%v", a.agentCanList, a.agentCanLoad)
 	}
+	a.setChatMeta("session-old-123456789", workspace.Chat{CreatedByVael: true, Agent: "Helper"}, "Helper")
 	a.rightPanel = true
 	a.rightSection = "agent"
 	tt := ui.NewTester(a.view, 1280, 840)
@@ -44,6 +46,48 @@ func TestTheAgentHistoryListsAndLoads(t *testing.T) {
 	}
 	if configOf(a.agentConfig, "model") == nil {
 		t.Fatalf("the loaded options: %+v", a.agentConfig)
+	}
+}
+
+func TestImportingAgentSessionRecordsItsAgentAndID(t *testing.T) {
+	a, queue := startAgentHelper(t)
+	defer a.stopAgent()
+	a.rightPanel = true
+	a.rightSection = "agent"
+	tt := ui.NewTester(a.view, 1280, 840)
+	tt.Frame()
+	if err := tt.Click("会话历史"); err != nil {
+		t.Fatal(err)
+	}
+	pumpUntil(t, queue, func() bool { return len(a.agentAvailableSessions) > 0 })
+	tt.Frame()
+	if err := tt.Click("导入会话"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("导入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+
+	key := chatMetaKey("Helper", "session-old-123456789")
+	meta := a.chats[key]
+	if !meta.CreatedByVael || meta.Agent != "Helper" || meta.SessionID != "session-old-123456789" {
+		t.Fatalf("the imported association: %+v", meta)
+	}
+	if len(a.agentSessions) != 2 || a.agentSessions[1].SessionID != "session-old-123456789" {
+		t.Fatalf("the imported session is missing from history: %+v", a.agentSessions)
+	}
+
+	other := acpSessionInfo{SessionID: "session-old-123456789", Title: "另一个 Agent 的会话", Agent: "Other"}
+	a.setChatMeta(other.SessionID, workspace.Chat{CreatedByVael: true, Agent: "Other"}, other.Agent)
+	if sessions := a.vaelChatSessions([]acpSessionInfo{other}); len(sessions) != 1 {
+		t.Fatalf("the other Agent's imported session was lost: %+v", sessions)
+	}
+	if got := a.chatMetaOf("session-old-123456789", "Other").Agent; got != "Other" {
+		t.Fatalf("session ID collided across Agents: %q", got)
 	}
 }
 

@@ -1,0 +1,27 @@
+{
+  "name": "java",
+  "version": "0.1.0",
+  "description": "Java LSP：Eclipse JDT Language Server（需要 JDK 与 jdtls）。",
+  "api": 1,
+  "contributes": {
+    "languageServers": [
+      {
+        "language": "java",
+        "name": "Eclipse JDT Language Server",
+        "command": "jdtls",
+        "extensions": [
+          ".java"
+        ],
+        "install": {
+          "label": "macOS：brew install jdtls",
+          "commands": [
+            {
+              "os": "darwin",
+              "command": "brew install jdtls"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

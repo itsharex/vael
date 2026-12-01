@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"vael/internal/core"
 	"vael/internal/workspace"
 )
 
@@ -334,6 +335,89 @@ func installAgentBinary(ctx context.Context, agent acpRegistryAgent, target acpB
 	return agentCommand(binary, target.Args, runtime.GOOS), nil
 }
 
+func (a *app) installAgentBinaryInEnvironment(ctx context.Context, backend *core.Client, info core.Info, agent acpRegistryAgent, target acpBinaryTarget) (string, error) {
+	if info.Home == "" {
+		return "", errors.New("目标环境没有 home 目录")
+	}
+	url := target.Archive
+	if !strings.Contains(url, "://") {
+		url = "https://" + url
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Vael")
+	resp, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
+	if err != nil {
+		return "", fmt.Errorf("下载失败：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("下载失败：%s", resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))
+	if err != nil {
+		return "", err
+	}
+	if target.SHA256 != "" && !verifySHA(data, target.SHA256) {
+		return "", errors.New("下载的文件校验失败")
+	}
+	for _, part := range strings.Split(strings.Trim(agent.ID, "/"), "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\\:\x00") {
+			return "", fmt.Errorf("Agent Registry ID 无效：%q", agent.ID)
+		}
+	}
+	version := filepath.Base(agent.Version)
+	if version == "" || version == "." || version == ".." {
+		return "", fmt.Errorf("Agent Registry version 无效：%q", agent.Version)
+	}
+	temp, err := os.MkdirTemp("", "vael-agent-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(temp)
+	if err := extractAgentArchive(data, archiveKind(url), temp, target.Cmd); err != nil {
+		return "", fmt.Errorf("解压失败：%w", err)
+	}
+	binary := findAgentBinary(temp, target.Cmd)
+	if binary == "" {
+		return "", fmt.Errorf("下载的包里没有 %s", target.Cmd)
+	}
+	_ = os.Chmod(binary, 0o755)
+	remoteRoot := filepath.ToSlash(filepath.Join(info.Home, ".local", "share", "vael", "agents", agent.ID, version))
+	err = filepath.Walk(temp, func(local string, entry os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || entry.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		rel, err := filepath.Rel(temp, local)
+		if err != nil {
+			return err
+		}
+		body, err := os.ReadFile(local)
+		if err != nil {
+			return err
+		}
+		mode := entry.Mode().Perm()
+		if local == binary {
+			mode |= 0o111
+		}
+		return backend.WriteBytes(ctx, filepath.ToSlash(filepath.Join(remoteRoot, rel)), body, mode)
+	})
+	if err != nil {
+		return "", err
+	}
+	relBinary, err := filepath.Rel(temp, binary)
+	if err != nil {
+		return "", err
+	}
+	commandPath := filepath.ToSlash(filepath.Join(remoteRoot, relBinary))
+	return agentCommand(commandPath, target.Args, info.OS), nil
+}
+
 // verifySHA tells whether data is what its SHA-256 sum says.
 func verifySHA(data []byte, want string) bool {
 	sum := sha256.Sum256(data)
@@ -572,9 +656,58 @@ func (a *app) hasRegistryTool(tool string) bool {
 	if found, ok := a.registryHas[tool]; ok {
 		return found
 	}
+	if a.connection != nil || a.root != "" {
+		return false
+	}
 	_, err := exec.LookPath(tool)
 	a.registryHas[tool] = err == nil
 	return err == nil
+}
+
+func (a *app) refreshRegistryTools() {
+	if a.backend == nil {
+		a.registryChecking = false
+		return
+	}
+	backend, root, generation, ctx := a.backend, a.root, a.generation, a.projectCtx
+	go func() {
+		info, err := backend.Info(ctx)
+		if root == "" {
+			root = info.Home
+		}
+		found := map[string]bool{}
+		if err == nil && root != "" {
+			for _, tool := range []string{"npx", "uvx"} {
+				command := "command -v " + tool + " >/dev/null 2>&1"
+				if info.OS == "windows" {
+					command = "where " + tool + " >NUL 2>NUL"
+				}
+				result, runErr := backend.Run(ctx, root, command, 5*time.Second)
+				found[tool] = runErr == nil && result.Code == 0
+			}
+		}
+		a.update(func() {
+			if generation != a.generation {
+				return
+			}
+			a.registryChecking = false
+			if err == nil {
+				a.environmentInfo = info
+				a.registryHas = found
+			}
+		})
+	}()
+}
+
+func (a *app) registryPlatform() (string, string) {
+	goos, goarch := a.environmentInfo.OS, a.environmentInfo.Arch
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goarch == "" {
+		goarch = runtime.GOARCH
+	}
+	return goos, goarch
 }
 
 // addRegistryAgent adds an agent of the registry as it is distributed
@@ -588,7 +721,8 @@ func (a *app) addRegistryAgent(agent acpRegistryAgent, kind string) {
 		pkg := agent.Distribution.Uvx
 		a.addACPAgent(agent, acpPackageCommand("uvx", pkg), pkg.Env)
 	case "binary":
-		target, _, ok := acpBinaryFor(agent, runtime.GOOS, runtime.GOARCH)
+		goos, goarch := a.registryPlatform()
+		target, _, ok := acpBinaryFor(agent, goos, goarch)
 		if !ok {
 			a.registryStatus[agent.ID] = "此平台没有二进制"
 			return
@@ -605,14 +739,19 @@ func (a *app) installRegistryAgent(agent acpRegistryAgent, target acpBinaryTarge
 	if a.registryStatus[agent.ID] == "下载中…" {
 		return
 	}
-	root := a.agentsDir()
-	if root == "" {
-		a.registryStatus[agent.ID] = "没有配置目录"
+	a.registryStatus[agent.ID] = "下载中…"
+	backend := a.backend
+	ctx := a.projectCtx
+	if backend == nil {
+		a.registryStatus[agent.ID] = "没有可用环境"
 		return
 	}
-	a.registryStatus[agent.ID] = "下载中…"
 	go func() {
-		command, err := installAgentBinary(context.Background(), agent, target, root)
+		info, err := backend.Info(ctx)
+		command := ""
+		if err == nil {
+			command, err = a.installAgentBinaryInEnvironment(ctx, backend, info, agent, target)
+		}
 		a.update(func() {
 			if err != nil {
 				a.registryStatus[agent.ID] = "失败：" + err.Error()
