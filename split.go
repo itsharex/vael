@@ -16,6 +16,7 @@ func (a *app) splitEditor() {
 	if a.split {
 		a.split = false
 		a.splitPath = ""
+		a.splitPreviewPath = ""
 		a.rightTabs = nil
 		a.rightSelected = -1
 		a.leftTabs = nil
@@ -278,6 +279,9 @@ func (a *app) closePaneTab(pane, index int) {
 		return
 	}
 	tab := tabs[index]
+	if a.splitPreviewPath == tab.path {
+		a.splitPreviewPath = ""
+	}
 	otherHas := false
 	other := a.leftTabs
 	if pane == 0 {

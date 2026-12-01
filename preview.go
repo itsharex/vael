@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -22,6 +23,10 @@ const (
 	viewText tabView = iota
 	// viewMarkdown renders the buffer as Markdown.
 	viewMarkdown
+	// viewSVG renders an SVG document from its source buffer.
+	viewSVG
+	// viewHTML renders an HTML document in the system web view.
+	viewHTML
 	// viewImage shows a picture decoded from the file.
 	viewImage
 	// viewBytes shows the file in hexadecimal, with its printable text.
@@ -62,6 +67,16 @@ var videoExts = map[string]bool{
 func markdownExt(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".md", ".markdown", ".mdown", ".mkd":
+		return true
+	}
+	return false
+}
+
+func svgExt(path string) bool { return strings.EqualFold(filepath.Ext(path), ".svg") }
+
+func htmlExt(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".html", ".htm", ".xhtml":
 		return true
 	}
 	return false
@@ -154,32 +169,232 @@ func (a *app) openPreviewBinary(path string, preview bool, asImage bool) {
 	}()
 }
 
-// toggleMarkdownPreview shows the file that is open as rendered Markdown,
-// or puts its text back.
+// toggleMarkdownPreview toggles source and rendered document views.
 func (a *app) toggleMarkdownPreview() {
 	f := a.active()
 	if f == nil || f.state == nil || f.diff != nil || f.commitDiff != nil {
 		return
 	}
-	if f.view == viewMarkdown {
-		f.view = viewText
+	if a.splitPreviewPath == f.path {
+		a.closeSplitDocumentPreview(f.path)
 		return
 	}
-	if !markdownExt(f.path) {
-		a.message, a.messageKind = "只有 Markdown 文件可以预览。", "info"
+	if f.view == viewMarkdown || f.view == viewSVG || f.view == viewHTML {
+		a.showDocumentSource(f, a.focusPane)
 		return
 	}
-	f.view = viewMarkdown
+	a.showDocumentPreview(f)
+}
+
+func (a *app) showDocumentSource(f *fileTab, pane int) {
+	if f == nil || f.state == nil {
+		return
+	}
+	if a.splitPreviewPath == f.path {
+		a.closeSplitDocumentPreview(f.path)
+		a.focusPane = pane
+	}
+	f.inlinePreview = false
+	f.view = viewText
+}
+
+func (a *app) showDocumentPreview(f *fileTab) {
+	if f == nil || f.state == nil || f.diff != nil || f.commitDiff != nil {
+		return
+	}
+	if a.splitPreviewPath == f.path {
+		a.closeSplitDocumentPreview(f.path)
+	}
+	f.inlinePreview = false
+	switch {
+	case markdownExt(f.path):
+		f.view = viewMarkdown
+	case svgExt(f.path):
+		if err := a.parseSVGBuffer(f); err != nil {
+			a.message, a.messageKind = "SVG 无法预览："+err.Error(), "error"
+			return
+		}
+		f.view = viewSVG
+	case htmlExt(f.path):
+		f.view = viewHTML
+	default:
+		a.message, a.messageKind = "请先打开 Markdown、SVG 或 HTML 文件。", "info"
+	}
+}
+
+func (a *app) parseSVGBuffer(f *fileTab) error {
+	if f == nil || f.state == nil {
+		return fmt.Errorf("SVG 源码不可用")
+	}
+	svg, err := ui.ParseSVG([]byte(f.state.Buffer.String()))
+	f.svg, f.svgVersion, f.svgErr = svg, f.state.Buffer.Version(), ""
+	if err != nil {
+		f.svgErr = err.Error()
+	}
+	return err
 }
 
 // toggleMarkdownAnywhere is the command of the palette: it works on the
 // file that is open, and says so when there is none.
 func (a *app) toggleMarkdownAnywhere() {
 	if a.active() == nil {
-		a.message, a.messageKind = "请先打开一个 Markdown 文件。", "info"
+		a.message, a.messageKind = "请先打开 Markdown、SVG 或 HTML 文件。", "info"
 		return
 	}
 	a.toggleMarkdownPreview()
+}
+
+func (a *app) showDocumentPreviewBeside() {
+	a.showDocumentPreviewInline(a.active())
+}
+
+func (a *app) showDocumentPreviewInline(f *fileTab) {
+	if f == nil || f.state == nil || (!markdownExt(f.path) && !svgExt(f.path) && !htmlExt(f.path)) {
+		a.message, a.messageKind = "请先打开 Markdown、SVG 或 HTML 源码。", "info"
+		return
+	}
+	if f.inlinePreview {
+		f.inlinePreview = false
+		f.view = viewText
+		return
+	}
+	if a.splitPreviewPath == f.path {
+		a.closeSplitDocumentPreview(f.path)
+	}
+	if svgExt(f.path) {
+		if err := a.parseSVGBuffer(f); err != nil {
+			a.message, a.messageKind = "SVG 无法预览："+err.Error(), "error"
+			return
+		}
+	}
+	f.view = viewText
+	f.inlinePreview = true
+}
+
+func (a *app) isSplitDocumentPreview(pane int, f *fileTab) bool {
+	return a.split && f != nil && a.splitPreviewPath == f.path && a.splitPreviewPane == pane
+}
+
+func (a *app) closeSplitDocumentPreview(path string) {
+	if a.splitPreviewPath != path {
+		return
+	}
+	pane := a.splitPreviewPane
+	tabs := a.leftTabs
+	if pane == 1 {
+		tabs = a.rightTabs
+	}
+	for i, tab := range tabs {
+		if tab.path == path {
+			a.closePaneTab(pane, i)
+			break
+		}
+	}
+	a.splitPreviewPath = ""
+}
+
+func (a *app) inlineDocumentPreviewView(c *ui.Context, p palette, f *fileTab, pane int) {
+	if a.inlinePreviewShare <= 0 || a.inlinePreviewShare >= 100 {
+		a.inlinePreviewShare = 50
+	}
+	ui.SplitPercent(c, &a.inlinePreviewShare,
+		func() { a.documentSourceView(c, p, f, pane) },
+		func() {
+			if markdownExt(f.path) {
+				a.markdownPreviewView(c, p, f, true)
+			} else if svgExt(f.path) {
+				a.svgPreviewView(c, p, f, true)
+			} else if htmlExt(f.path) {
+				a.htmlPreviewView(c, p, f, true)
+			}
+		}).Fill()
+}
+
+func (a *app) loadHTMLPreview(f *fileTab) error {
+	if f == nil || f.state == nil {
+		return fmt.Errorf("HTML 源码不可用")
+	}
+	if f.htmlPreview == nil || f.htmlPreview.IsDestroyed() {
+		if a.win == nil || !mygo.WebViewAvailable() {
+			return fmt.Errorf("此平台没有可用的系统网页视图")
+		}
+		web, err := a.win.NewWebView(mygo.WebViewOptions{Page: mygo.PageOptions{Untrusted: true}, BackgroundColor: "#ffffff"})
+		if err != nil {
+			return err
+		}
+		f.htmlPreview = web
+		f.htmlVersion = 0
+	}
+	version := f.state.Buffer.Version()
+	if f.htmlVersion != version {
+		basePath, err := filepath.Abs(filepath.Dir(f.path))
+		if err != nil {
+			return err
+		}
+		baseURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(basePath) + "/"}).String()
+		f.htmlPreview.Page().LoadHTML(f.state.Buffer.String(), baseURL)
+		f.htmlVersion = version
+	}
+	return nil
+}
+
+func (a *app) closeHTMLPreview(f *fileTab) {
+	if f != nil && f.htmlPreview != nil {
+		f.htmlPreview.Destroy()
+		f.htmlPreview = nil
+		f.htmlVersion = 0
+	}
+}
+
+func (a *app) htmlPreviewView(c *ui.Context, p palette, f *fileTab, split bool) {
+	if !split {
+		ui.Row(c).FillWidth().Height(30).Shrink(0).Padding(0, 10).Gap(6).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.edge).Children(func() {
+			ui.Icon(c, docIcon).Size(13, 13).TextColor(p.muted)
+			ui.Text(c, "HTML 预览").FontSize(11.5).TextColor(p.muted).Grow(1)
+			if quiet(c, "显示源码", false, p) {
+				f.view = viewText
+			}
+		})
+	}
+	if err := a.loadHTMLPreview(f); err != nil {
+		ui.Column(c).FillWidth().Grow(1).Center().Padding(20).Children(func() {
+			ui.Text(c, "HTML 预览不可用："+err.Error()).FontSize(12).TextColor(p.muted)
+		})
+		return
+	}
+	ui.WebView(c, f.htmlPreview).FillWidth().Grow(1).MinHeight(0)
+}
+
+func (a *app) svgPreviewView(c *ui.Context, p palette, f *fileTab, split bool) {
+	if f.state != nil && f.svgVersion != f.state.Buffer.Version() {
+		_ = a.parseSVGBuffer(f)
+	}
+	rel := f.path
+	if r, err := a.relativePath(a.root, f.path); err == nil {
+		rel = r
+	}
+	if !split {
+		ui.Row(c).FillWidth().Height(30).Shrink(0).Padding(0, 10).Gap(6).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.edge).Children(func() {
+			ui.Icon(c, imageIcon).Size(13, 13).TextColor(p.muted)
+			ui.Text(c, rel+" · SVG 预览").FontSize(11.5).TextColor(p.muted).Grow(1).SingleLine().Ellipsis("…")
+			if quiet(c, "显示源码", false, p) {
+				f.view = viewText
+			}
+		})
+	}
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(16).Children(func() {
+		if f.svg == nil {
+			message := "SVG 无法预览，请检查源码。"
+			if f.svgErr != "" {
+				message = "SVG 无法预览：" + f.svgErr
+			}
+			ui.Text(c, message).FontSize(12).TextColor(p.muted)
+			return
+		}
+		ui.Image(c, f.svg).FillWidth().FillHeight().Fit(ui.Contain)
+	})
 }
 
 // toggleBytesView shows the file that is open in hexadecimal, or puts back
@@ -246,19 +461,21 @@ func (a *app) toggleBytesView() {
 
 // markdownPreviewView draws the buffer as Markdown, with the source it is
 // rendered from. It reads the buffer every frame, so unsaved edits show.
-func (a *app) markdownPreviewView(c *ui.Context, p palette, f *fileTab) {
+func (a *app) markdownPreviewView(c *ui.Context, p palette, f *fileTab, split bool) {
 	text := ""
 	if f.state != nil {
 		text = f.state.Buffer.String()
 	}
-	ui.Row(c).FillWidth().Height(30).Shrink(0).Padding(0, 10).Gap(6).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.edge).Children(func() {
-		ui.Icon(c, docIcon).Size(13, 13).TextColor(p.muted)
-		ui.Text(c, "Markdown 预览").FontSize(11.5).TextColor(p.muted).Grow(1)
-		if quiet(c, "显示文本", false, p) {
-			f.view = viewText
-		}
-	})
+	if !split {
+		ui.Row(c).FillWidth().Height(30).Shrink(0).Padding(0, 10).Gap(6).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.edge).Children(func() {
+			ui.Icon(c, docIcon).Size(13, 13).TextColor(p.muted)
+			ui.Text(c, "Markdown 预览").FontSize(11.5).TextColor(p.muted).Grow(1)
+			if quiet(c, "显示源码", false, p) {
+				f.view = viewText
+			}
+		})
+	}
 	ui.Scroll(c).FillWidth().Grow(1).Children(func() {
 		ui.Column(c).FillWidth().Padding(20, 32).Children(func() {
 			markdown.View(c, text, nil)

@@ -29,10 +29,16 @@ type fileTab struct {
 	// view says how the tab shows its file: the editable text, a
 	// Markdown preview of it, a picture, or the file's bytes. A picture
 	// and a byte view have no editor state.
-	view  tabView
-	image ui.ImageSource
-	bytes []byte
-	video *ui.VideoPlayer
+	view          tabView
+	inlinePreview bool
+	htmlPreview   *mygo.WebView
+	htmlVersion   uint64
+	image         ui.ImageSource
+	svg           *ui.SVG
+	svgVersion    uint64
+	svgErr        string
+	bytes         []byte
+	video         *ui.VideoPlayer
 	// hex is the dump of bytes, made once when the byte view first
 	// shows.
 	hex     string
@@ -112,6 +118,8 @@ type app struct {
 	connectForReconnect              func(context.Context, core.Connection) (*core.Client, error)
 	fontSize                         float32
 	pendingSession                   *workspace.Session
+	pendingLaunchFiles               []launchFile
+	pendingNewFiles                  []string
 	watchMu                          sync.Mutex
 	watchPaths                       []string
 	watchBefore                      map[string]workspace.Stamp
@@ -302,7 +310,10 @@ type app struct {
 	pendingSymbol                    string
 	split                            bool
 	splitPath                        string
+	splitPreviewPath                 string
+	splitPreviewPane                 int
 	splitShare                       float32
+	inlinePreviewShare               float32
 	focusPane                        int
 	workspaceSymbolsOpen             bool
 	workspaceSymbolQuery             string
@@ -400,7 +411,7 @@ type app struct {
 
 func newApp() *app {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &app{projectCtx: ctx, projectCancel: cancel, backend: core.NewLocal(), chats: workspace.Chats{}, notifyAgent: true, pluginStates: workspace.PluginStates{}, pluginStorage: workspace.PluginStorage{}, activitySize: 28, lsps: map[string]*lspSession{}, debugBreaks: dapBreaks{}, debugShare: 62, pendingCaret: map[string]editor.Pos{}, sideWidth: 248, rightShare: 72, logShare: 74, rightSection: "outline", bottomTab: "terminal", editorShare: 62, splitShare: 50, stamps: map[string]workspace.Stamp{}, stale: map[string]string{}, commandUses: map[string]int{}, entries: map[string][]workspace.Entry{}, expanded: map[string]bool{}, loading: map[string]bool{}, themeID: "vael-dark", iconID: "badges", fontFamily: "monospace", minimap: true, sidebar: true, section: "files", guides: true, autoClose: true, numbers: true, selected: -1, termSelected: -1, registryStatus: map[string]string{}, registryHas: map[string]bool{}, agentIcons: map[string]*ui.SVG{}, agentIconBusy: map[string]bool{}, agentCaretPending: -1, logLocalOpen: true, logRemoteOpen: true, logRemoteClosed: map[string]bool{}, logGraphOn: true, logDetailOn: true}
+	return &app{projectCtx: ctx, projectCancel: cancel, backend: core.NewLocal(), chats: workspace.Chats{}, notifyAgent: true, pluginStates: workspace.PluginStates{}, pluginStorage: workspace.PluginStorage{}, activitySize: 28, lsps: map[string]*lspSession{}, debugBreaks: dapBreaks{}, debugShare: 62, pendingCaret: map[string]editor.Pos{}, sideWidth: 248, rightShare: 72, logShare: 74, rightSection: "outline", bottomTab: "terminal", editorShare: 62, splitShare: 50, inlinePreviewShare: 50, stamps: map[string]workspace.Stamp{}, stale: map[string]string{}, commandUses: map[string]int{}, entries: map[string][]workspace.Entry{}, expanded: map[string]bool{}, loading: map[string]bool{}, themeID: "vael-dark", iconID: "badges", fontFamily: "monospace", minimap: true, sidebar: true, section: "files", guides: true, autoClose: true, numbers: true, selected: -1, termSelected: -1, registryStatus: map[string]string{}, registryHas: map[string]bool{}, agentIcons: map[string]*ui.SVG{}, agentIconBusy: map[string]bool{}, agentCaretPending: -1, logLocalOpen: true, logRemoteOpen: true, logRemoteClosed: map[string]bool{}, logGraphOn: true, logDetailOn: true}
 }
 func (a *app) active() *fileTab {
 	if a.split && a.focusPane == 1 {
@@ -523,8 +534,10 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 	a.generation++
 	for _, tab := range a.tabs {
 		a.stopVideo(tab)
+		a.closeHTMLPreview(tab)
 	}
 	a.root, a.tabs, a.terms = root, nil, nil
+	a.splitPreviewPath = ""
 	a.selected, a.termSelected = -1, -1
 	a.clearHistory()
 	a.entries, a.expanded, a.loading = map[string][]workspace.Entry{}, map[string]bool{root: true}, map[string]bool{}
@@ -560,6 +573,19 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 		session := *a.pendingSession
 		a.pendingSession = nil
 		a.restoreFiles(session)
+	}
+	files := a.pendingLaunchFiles
+	a.pendingLaunchFiles = nil
+	for _, file := range files {
+		if file.line > 0 {
+			a.pendingCaret[file.path] = editor.Pos{Line: file.line - 1, Col: max(0, file.col-1)}
+		}
+		a.openFile(file.path)
+	}
+	newFiles := a.pendingNewFiles
+	a.pendingNewFiles = nil
+	for _, name := range newFiles {
+		a.createLaunchFile(name)
 	}
 }
 func (a *app) loadDir(path string) {
@@ -735,6 +761,7 @@ func (a *app) placeTab(tab *fileTab, preview bool) {
 		if i := a.previewIndex(); i >= 0 {
 			old := a.tabs[i]
 			a.stopVideo(old)
+			a.closeHTMLPreview(old)
 			a.lspDidClose(old)
 			delete(a.stamps, old.path)
 			if a.lastActiveTab == old {
@@ -810,7 +837,11 @@ func (a *app) closeTab(index int) {
 	close := func() {
 		for i, tab := range a.tabs {
 			if tab == f {
+				if a.splitPreviewPath == f.path {
+					a.splitPreviewPath = ""
+				}
 				a.stopVideo(f)
+				a.closeHTMLPreview(f)
 				if f.commitDiff != nil && f.commitDiff.cancel != nil {
 					f.commitDiff.cancel()
 				}

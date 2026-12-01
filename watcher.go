@@ -172,6 +172,8 @@ func (a *app) reloadFile(tab *fileTab) {
 			tab.state.Buffer.Reset(text)
 			tab.state.Select(cursor, cursor)
 			tab.original = text
+			tab.svgVersion = 0
+			tab.svgErr = ""
 			a.stamps[path] = stamp
 			delete(a.stale, path)
 			a.updateWatchTargets()

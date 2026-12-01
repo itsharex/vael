@@ -272,6 +272,7 @@ func (a *app) shutdown() {
 	}
 	for _, tab := range a.tabs {
 		a.stopVideo(tab)
+		a.closeHTMLPreview(tab)
 	}
 	a.stopAgent()
 	a.stopLSP()

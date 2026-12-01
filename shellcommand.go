@@ -40,7 +40,7 @@ func shellCommandText(exe, goos, appPath string) string {
 	shellQuote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 	if goos == "darwin" && appPath != "" {
 		app := shellQuote(appPath)
-		return "#!/bin/sh\n# " + shellCommandMarker + "\nif [ \"$#\" -eq 0 ]; then\n  exec open -n " + app + " --args --new-window\nfi\nexec open -n " + app + " --args --new-window \"$@\"\n"
+		return "#!/bin/sh\n# " + shellCommandMarker + "\nexec open -n " + app + " --args --new-window --cwd \"$PWD\" \"$@\"\n"
 	}
 	return "#!/bin/sh\n# " + shellCommandMarker + "\nexec " + shellQuote(exe) + " --new-window \"$@\"\n"
 }
@@ -116,7 +116,7 @@ func (a *app) uninstallShellCommand() {
 // shellCommandSettings is the row of the About section that installs and
 // removes the launcher.
 func (a *app) shellCommandSettings(c *ui.Context, p palette) {
-	a.settingsRow(c, p, "命令行", "安装 vael 命令到 ~/.local/bin，用 vael [项目] 打开一个窗口", func() {
+	a.settingsRow(c, p, "命令行", "安装 vael 命令到 ~/.local/bin；支持 --cwd、--new-window、--new-file 和 --goto", func() {
 		if a.shellCommandInstalled() {
 			if quiet(c, "卸载", false, p) {
 				a.uninstallShellCommand()

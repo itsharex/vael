@@ -182,7 +182,11 @@ func (a *app) removeTabs(dropping []*fileTab) {
 	doomed := make(map[*fileTab]bool, len(dropping))
 	for _, f := range dropping {
 		doomed[f] = true
+		if a.splitPreviewPath == f.path {
+			a.splitPreviewPath = ""
+		}
 		a.stopVideo(f)
+		a.closeHTMLPreview(f)
 		if f.commitDiff != nil && f.commitDiff.cancel != nil {
 			f.commitDiff.cancel()
 		}
@@ -305,11 +309,15 @@ func glyphFor(name string) glyph {
 // open is, as an IDE's: each part of the path is a button that shows the
 // file in the tree.
 func (a *app) breadcrumb(c *ui.Context, p palette) {
-	a.breadcrumbOf(c, p, a.active())
+	a.breadcrumbOfPane(c, p, a.active(), a.focusPane)
 }
 
 // breadcrumbOf is the place of a file in the project, as a row of segments.
 func (a *app) breadcrumbOf(c *ui.Context, p palette, f *fileTab) {
+	a.breadcrumbOfPane(c, p, f, a.focusPane)
+}
+
+func (a *app) breadcrumbOfPane(c *ui.Context, p palette, f *fileTab, pane int) {
 	if f == nil || f.commitDiff != nil {
 		return
 	}
@@ -337,7 +345,34 @@ func (a *app) breadcrumbOf(c *ui.Context, p palette, f *fileTab) {
 				a.section = "files"
 			}
 		}
+		ui.Spacer(c)
+		if f.state == nil || f.diff != nil || (!markdownExt(f.path) && !svgExt(f.path) && !htmlExt(f.path)) {
+			return
+		}
+		split := a.isSplitDocumentPreview(pane, f)
+		documentButton(c, "源码", !f.inlinePreview && !split && f.view == viewText, p, func() { a.showDocumentSource(f, pane) })
+		documentButton(c, "预览", !f.inlinePreview && !split && (f.view == viewMarkdown || f.view == viewSVG || f.view == viewHTML), p, func() {
+			a.focusPane = pane
+			a.showDocumentPreview(f)
+		})
+		documentButton(c, "双栏", f.inlinePreview || split, p, func() {
+			a.focusPane = pane
+			a.showDocumentPreviewInline(f)
+		})
 	})
+}
+
+func documentButton(c *ui.Context, label string, selected bool, p palette, run func()) {
+	b := ui.ButtonBase(c).Height(22).Padding(0, 7).Radius(5).Center().Label(label)
+	if selected {
+		b.Background(p.selected)
+	} else if b.Hovered() {
+		b.Background(p.edge)
+	}
+	b.Children(func() { ui.Text(c, label).FontSize(11).TextColor(p.text).SingleLine() })
+	if b.Clicked() {
+		run()
+	}
 }
 
 // editorLineHeight is the height of the editor's lines as a multiple of the

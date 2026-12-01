@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,25 +16,42 @@ import (
 )
 
 func main() {
+	currentDir, err := os.Getwd()
+	if err != nil {
+		log.Fatal(err)
+	}
+	launch, err := parseLaunchOptions(os.Args[1:], currentDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "vael:", err)
+		fmt.Fprintln(os.Stderr, cliUsage)
+		os.Exit(2)
+	}
+	if launch.help {
+		fmt.Println(cliUsage)
+		return
+	}
+	if launch.version {
+		fmt.Printf("Vael %s\n", core.Version)
+		return
+	}
 	sessionPath, pathErr := workspace.SessionPath()
 	session, sessionErr := workspace.LoadSession(sessionPath)
-	root, _ := os.Getwd()
-	if sessionErr == nil && session.ConnectionKind == "" {
+	root := launch.cwd
+	if !launch.explicit && sessionErr == nil && session.ConnectionKind == "" {
 		if info, err := os.Stat(session.Root); err == nil && info.IsDir() {
 			root = session.Root
 		}
 	}
-	launchRoot, anotherWindow := launchArgs(os.Args[1:])
-	if launchRoot != "" {
-		root, _ = filepath.Abs(launchRoot)
-	} else if anotherWindow {
-		// A launcher without a project opens the folder it was run in,
-		// never the project of the window that was already open.
-		root, _ = os.Getwd()
+	if launch.root != "" {
+		root = launch.root
+	} else if launch.explicit {
+		root = launch.cwd
 	}
 	mygo.App.SetName("Vael")
 	mygo.App.WhenReady(func() {
 		a := newApp()
+		a.pendingLaunchFiles = append([]launchFile(nil), launch.files...)
+		a.pendingNewFiles = append([]string(nil), launch.newFiles...)
 		if pathErr == nil {
 			a.agentsPath = filepath.Join(filepath.Dir(sessionPath), "agents.json")
 			a.loadAgents()
@@ -70,7 +88,9 @@ func main() {
 		}
 		if sessionErr == nil {
 			a.applyLayout(session)
-			a.pendingSession = &session
+			if !launch.explicit {
+				a.pendingSession = &session
+			}
 		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Vael", Width: 1280, Height: 840, StateKey: "main", Frameless: true, CornerRadius: 10, Content: ui.View(a.view)})
 		mygo.App.OnNotificationClick(func(id string) {
@@ -88,7 +108,7 @@ func main() {
 			}
 		})
 		a.win.OnClosed(func() {
-			if pathErr == nil && a.root != "" && !anotherWindow {
+			if pathErr == nil && a.root != "" && !launch.another {
 				if err := workspace.SaveSession(sessionPath, a.snapshot()); err != nil {
 					log.Printf("保存会话失败: %v", err)
 				}
@@ -100,7 +120,7 @@ func main() {
 		})
 		a.menus()
 		go a.checkUpdates(false)
-		if !anotherWindow && len(os.Args) == 1 && sessionErr == nil && session.ConnectionKind != "" {
+		if !launch.another && !launch.explicit && sessionErr == nil && session.ConnectionKind != "" {
 			a.connectEnvironment(core.Connection{Kind: session.ConnectionKind, Target: session.Target, Root: session.Root, Binary: session.Binary,
 				Port: session.Port, Auth: session.ConnectionAuth, KeyPath: session.KeyPath, DockerHost: session.DockerHost})
 		} else {
@@ -259,7 +279,8 @@ func (a *app) menus() {
 					}
 				}),
 				mygo.Separator(),
-				item("预览 Markdown", "CmdOrCtrl+Shift+V", a.toggleMarkdownAnywhere),
+				item("切换源码／预览", "CmdOrCtrl+Shift+V", a.toggleMarkdownAnywhere),
+				item("在当前标签内并排显示源码与预览", "", a.showDocumentPreviewBeside),
 				item("显示字节", "", a.toggleBytesView),
 				item("自动换行", "Alt+Z", func() { a.wrap = !a.wrap }),
 				item("缩略图", "", func() { a.minimap = !a.minimap }),

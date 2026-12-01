@@ -17,7 +17,7 @@ func TestShellCommandText(t *testing.T) {
 		}
 	}
 	mac := shellCommandText("/Applications/Vael.app/Contents/MacOS/Vael", "darwin", "/Applications/Vael.app")
-	if !strings.Contains(mac, `open -n '/Applications/Vael.app' --args --new-window "$@"`) {
+	if !strings.Contains(mac, `open -n '/Applications/Vael.app' --args --new-window --cwd "$PWD" "$@"`) {
 		t.Fatalf("the macOS launcher:\n%s", mac)
 	}
 	win := shellCommandText(`C:\Vael\Vael.exe`, "windows", "")

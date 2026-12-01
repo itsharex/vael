@@ -893,12 +893,20 @@ func (a *app) editorView(c *ui.Context, p palette) {
 // editorPane is one of the editor's panes: its strip of tabs, the place of
 // the file, and the file.
 func (a *app) editorPane(c *ui.Context, p palette, pane int) {
+	f := a.paneTab(pane)
+	splitPreview := a.isSplitDocumentPreview(pane, f)
 	ui.Column(c).Fill().MinWidth(0).Children(func() {
-		a.editorTabStrip(c, p, pane)
-		if !a.zen {
-			a.breadcrumbOf(c, p, a.paneTab(pane))
+		if splitPreview {
+			// The preview belongs to the source tab in the other pane, so it
+			// has no second tab strip or duplicate breadcrumb of its own.
+			ui.Row(c).FillWidth().Height(36).Shrink(0).
+				BorderWidth(0, 0, 1, 0).BorderColor(p.edge)
+		} else {
+			a.editorTabStrip(c, p, pane)
+			if !a.zen {
+				a.breadcrumbOfPane(c, p, f, pane)
+			}
 		}
-		f := a.paneTab(pane)
 		if f == nil {
 			if pane == 1 {
 				a.emptyPaneView(c, p)
@@ -932,9 +940,27 @@ func (a *app) editorPane(c *ui.Context, p palette, pane int) {
 			editor.DiffView(c, f.diff).FillWidth().Grow(1)
 			return
 		}
+		if f.inlinePreview {
+			a.inlineDocumentPreviewView(c, p, f, pane)
+			return
+		}
+		if a.isSplitDocumentPreview(pane, f) {
+			if markdownExt(f.path) {
+				a.markdownPreviewView(c, p, f, true)
+			} else if svgExt(f.path) {
+				a.svgPreviewView(c, p, f, true)
+			}
+			return
+		}
 		switch f.view {
 		case viewMarkdown:
-			a.markdownPreviewView(c, p, f)
+			a.markdownPreviewView(c, p, f, false)
+			return
+		case viewSVG:
+			a.svgPreviewView(c, p, f, false)
+			return
+		case viewHTML:
+			a.htmlPreviewView(c, p, f, false)
 			return
 		case viewImage:
 			a.imagePreviewView(c, p, f)
@@ -946,23 +972,30 @@ func (a *app) editorPane(c *ui.Context, p palette, pane int) {
 			a.videoPreviewView(c, p, f, pane)
 			return
 		}
-		a.conflictToolbar(c, p, f, pane)
-		a.autoSaveOnChange(f)
-		a.styleEditor(f.state)
-		a.lspEditor(f)
-		a.debugMarks(f)
-		tab := f
-		f.state.OnGutterClick = func(line int) { a.debugGutterClick(tab, line) }
-		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			view := editor.View(c, f.state).FillHeight().Grow(1).MinWidth(0)
-			if pane == a.focusPane {
-				view.AutoFocus()
-			}
-			if a.minimap {
-				ui.Divider(c)
-				a.minimapView(c, p, f)
-			}
-		})
+		a.documentSourceView(c, p, f, pane)
+	})
+}
+
+func (a *app) documentSourceView(c *ui.Context, p palette, f *fileTab, pane int) {
+	if f == nil || f.state == nil {
+		return
+	}
+	a.conflictToolbar(c, p, f, pane)
+	a.autoSaveOnChange(f)
+	a.styleEditor(f.state)
+	a.lspEditor(f)
+	a.debugMarks(f)
+	tab := f
+	f.state.OnGutterClick = func(line int) { a.debugGutterClick(tab, line) }
+	ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+		view := editor.View(c, f.state).FillHeight().Grow(1).MinWidth(0)
+		if pane == a.focusPane {
+			view.AutoFocus()
+		}
+		if a.minimap {
+			ui.Divider(c)
+			a.minimapView(c, p, f)
+		}
 	})
 }
 
