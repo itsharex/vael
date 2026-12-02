@@ -183,7 +183,8 @@ func (a *app) startAgent() {
 				a.agentSessions = nil
 				a.agentAvailableSessions = nil
 				a.agentSessionsLoaded = false
-				a.agentImportOpen = false
+				// Keep the import view open when it launched an Agent selected
+				// from the import selector.
 				a.agentConfig = session.ConfigOptions
 				a.agentModes = session.Modes.AvailableModes
 				a.agentModeID = session.Modes.CurrentModeID
@@ -203,6 +204,15 @@ func (a *app) startAgent() {
 						Kind: "note",
 						Text: "这个 Agent 需要先登录（" + strings.Join(names, "、") + "）：在终端运行一次它的登录命令即可。",
 					})
+				}
+				if a.agentImportOpen {
+					a.agentImportName = name
+					a.loadAgentSessions()
+				}
+				if a.agentPendingHistory != nil {
+					history := *a.agentPendingHistory
+					a.agentPendingHistory = nil
+					a.loadAgentSession(history)
 				}
 			})
 		})
@@ -283,7 +293,7 @@ func (a *app) agentTypeMenu(c *ui.Context, p palette) {
 				b.Background(p.edge)
 			}
 			b.Children(func() {
-				ui.Icon(c, a.agentSVG(agent)).Size(14, 14).TextColor(p.accent)
+				a.drawAgentIcon(c, agent, 14, p.accent)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 					ui.Text(c, agent.Name).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 					ui.Text(c, agent.Command).FontSize(9.5).TextColor(p.muted).
@@ -1118,7 +1128,11 @@ func (a *app) agentToolbar(c *ui.Context, p palette) {
 			selector.Background(p.edge)
 		}
 		selector.Children(func() {
-			ui.Icon(c, a.agentLogo()).Size(13, 13).TextColor(p.muted)
+			if chosen := a.agents.Chosen(a.agentChosen); chosen != nil {
+				a.drawAgentIcon(c, *chosen, 13, p.muted)
+			} else {
+				ui.Icon(c, agentIcon).Size(13, 13).TextColor(p.muted)
+			}
 			ui.Text(c, name).FontSize(11.5).TextColor(p.text).SingleLine().Ellipsis("…")
 			ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
 		})
@@ -1156,9 +1170,7 @@ func (a *app) agentMenu(c *ui.Context, p palette) {
 				b.Background(p.edge)
 			}
 			b.Children(func() {
-				if svg := a.agentSVG(agent); svg != nil {
-					ui.Icon(c, svg).Size(14, 14).TextColor(p.muted)
-				}
+				a.drawAgentIcon(c, agent, 14, p.muted)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 					ui.Text(c, agent.Name).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 					ui.Text(c, agent.Command).FontSize(9.5).TextColor(p.muted).

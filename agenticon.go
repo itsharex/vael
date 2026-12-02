@@ -11,9 +11,111 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"vael/internal/workspace"
 )
+
+const agentImagePrefix = "vael-image:"
+
+func (a *app) agentImagePath(key string) string {
+	if a.agentsPath == "" || !strings.HasPrefix(key, agentImagePrefix) {
+		return ""
+	}
+	name := filepath.Base(strings.TrimPrefix(key, agentImagePrefix))
+	return filepath.Join(filepath.Dir(a.agentsPath), "agent-images", name)
+}
+
+func (a *app) agentImage(entry workspace.Agent) ui.ImageSource {
+	if !strings.HasPrefix(entry.Icon, agentImagePrefix) {
+		return nil
+	}
+	if img, ok := a.agentImages[entry.Icon]; ok {
+		return img
+	}
+	data, err := os.ReadFile(a.agentImagePath(entry.Icon))
+	if err != nil {
+		return nil
+	}
+	src, err := ui.DecodeImage(data)
+	if err != nil {
+		return nil
+	}
+	a.agentImages[entry.Icon] = src
+	return src
+}
+
+func (a *app) drawAgentIcon(c *ui.Context, entry workspace.Agent, size float32, color ui.Color) {
+	if img := a.agentImage(entry); img != nil {
+		ui.Image(c, img).Size(size, size).Fit(ui.Cover).Radius(3)
+		return
+	}
+	if svg := a.agentSVG(entry); svg != nil {
+		ui.Icon(c, svg).Size(size, size).TextColor(color)
+	}
+}
+
+func (a *app) chooseAgentImage(name string) {
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "选择 Agent 图片", Directory: false})
+		a.update(func() {
+			if err != nil {
+				a.report(err)
+				return
+			}
+			if len(paths) == 0 {
+				return
+			}
+			if a.agentsPath == "" {
+				a.message = "Agent 配置尚未就绪，暂时无法保存图片。"
+				return
+			}
+			src := paths[0]
+			switch strings.ToLower(filepath.Ext(src)) {
+			case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+			default:
+				a.message = "请选择 PNG、JPG、GIF、WebP 或 BMP 图片。"
+				return
+			}
+			data, readErr := os.ReadFile(src)
+			if readErr != nil {
+				a.report(readErr)
+				return
+			}
+			if _, decodeErr := ui.DecodeImage(data); decodeErr != nil {
+				a.message = "无法读取这张图片。"
+				return
+			}
+			sum := sha256.Sum256(data)
+			ext := strings.ToLower(filepath.Ext(src))
+			if ext == ".jpeg" {
+				ext = ".jpg"
+			}
+			filename := hex.EncodeToString(sum[:8]) + ext
+			dir := filepath.Join(filepath.Dir(a.agentsPath), "agent-images")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				a.report(err)
+				return
+			}
+			if err := os.WriteFile(filepath.Join(dir, filename), data, 0644); err != nil {
+				a.report(err)
+				return
+			}
+			icon := agentImagePrefix + filename
+			if name == "" {
+				a.agentAddIcon = icon
+				return
+			}
+			agent := a.agentByName(name)
+			if agent == nil {
+				return
+			}
+			agent.Icon = icon
+			delete(a.agentImages, icon)
+			a.saveAgents()
+		})
+	}()
+}
 
 // The icons the ACP registry gives an agent are SVG files: they are
 // fetched once, cached beside the agents, and shown wherever the agent

@@ -206,7 +206,17 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 					b.Background(p.edge)
 				}
 				b.Children(func() {
-					ui.Icon(c, a.agentTabLogo(tab)).Size(11, 11).Shrink(0).TextColor(p.accent)
+					if tab.agent != "" {
+						if agent := a.agents.Chosen(tab.agent); agent != nil {
+							a.drawAgentIcon(c, *agent, 11, p.accent)
+						} else {
+							ui.Icon(c, a.agentTabLogo(tab)).Size(11, 11).Shrink(0).TextColor(p.accent)
+						}
+					} else if chosen := a.agents.Chosen(a.agentChosen); chosen != nil {
+						a.drawAgentIcon(c, *chosen, 11, p.accent)
+					} else {
+						ui.Icon(c, a.agentTabLogo(tab)).Size(11, 11).Shrink(0).TextColor(p.accent)
+					}
 					if tab.subagent {
 						ui.Icon(c, branchIcon).Size(9, 9).Shrink(0).TextColor(p.warn)
 					}

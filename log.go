@@ -987,58 +987,60 @@ func (a *app) logView(c *ui.Context, p palette) {
 	if !a.logLoaded && !a.logLoading {
 		a.loadLog()
 	}
-	ui.Row(c).Fill().Children(func() {
-		if !a.logBranchHidden {
-			a.logBranchPanel(c, p)
-			ui.Divider(c)
-		}
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			ui.Row(c).FillWidth().Height(40).Padding(0, 8).Gap(4).AlignItems(ui.Center).Children(func() {
-				if iconButton(c, chevronLeftIcon, "隐藏分支面板", a.logBranchHidden, p) {
-					a.logBranchHidden = !a.logBranchHidden
-				}
-				a.logSearchField(c, p)
-				a.logBranchFilter(c, p)
-				a.logAuthorFilter(c, p)
-				a.logSinceFilter(c, p)
-				a.logPathFilter(c, p)
-				ui.Box(c).Grow(1)
-				if iconButton(c, refreshIcon, "刷新日志", false, p) {
-					a.loadLog()
-				}
-				if iconButton(c, graphIcon, "显示提交图", a.logGraphOn, p) {
-					a.logGraphOn = !a.logGraphOn
-				}
-				if iconButton(c, eyeIcon, "显示提交详情", a.logDetailOn, p) {
-					a.logDetailOn = !a.logDetailOn
-				}
-			})
-			ui.Divider(c)
-			list := func() {
-				ui.Scroll(c).FillHeight().Grow(1).MinWidth(0).Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
-						shown := 0
-						for _, commit := range a.logShownCommits() {
-							shown++
-							a.logRow(c, p, commit)
-						}
-						if a.logLoading && shown == 0 {
-							ui.Text(c, "正在读取提交…").FontSize(11).TextColor(p.muted).Padding(10)
-						} else if shown == 0 {
-							ui.Text(c, "没有匹配的提交").FontSize(11).TextColor(p.muted).Padding(10)
-						}
-					})
-				})
+	if !a.logBranchHidden {
+		ui.SplitPercent(c, &a.logBranchShare, func() { a.logBranchPanel(c, p) }, func() { a.logMainPanel(c, p) }).Fill()
+		return
+	}
+	a.logMainPanel(c, p)
+}
+
+func (a *app) logMainPanel(c *ui.Context, p palette) {
+	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+		ui.Row(c).FillWidth().Height(40).Padding(0, 8).Gap(4).AlignItems(ui.Center).Children(func() {
+			if iconButton(c, chevronLeftIcon, "隐藏分支面板", a.logBranchHidden, p) {
+				a.logBranchHidden = !a.logBranchHidden
 			}
-			if a.logDetailOn {
-				// The detail panel takes its share of the room, on the
-				// right, and the divider between them can be dragged.
-				ui.SplitPercent(c, &a.logShare, list, func() { a.logDetailView(c, p) }).
-					FillWidth().FillHeight().MinWidth(0)
-			} else {
-				list()
+			a.logSearchField(c, p)
+			a.logBranchFilter(c, p)
+			a.logAuthorFilter(c, p)
+			a.logSinceFilter(c, p)
+			a.logPathFilter(c, p)
+			ui.Box(c).Grow(1)
+			if iconButton(c, refreshIcon, "刷新日志", false, p) {
+				a.loadLog()
+			}
+			if iconButton(c, graphIcon, "显示提交图", a.logGraphOn, p) {
+				a.logGraphOn = !a.logGraphOn
+			}
+			if iconButton(c, eyeIcon, "显示提交详情", a.logDetailOn, p) {
+				a.logDetailOn = !a.logDetailOn
 			}
 		})
+		ui.Divider(c)
+		list := func() {
+			ui.Scroll(c).FillHeight().Grow(1).MinWidth(0).Children(func() {
+				ui.Column(c).FillWidth().Children(func() {
+					shown := 0
+					for _, commit := range a.logShownCommits() {
+						shown++
+						a.logRow(c, p, commit)
+					}
+					if a.logLoading && shown == 0 {
+						ui.Text(c, "正在读取提交…").FontSize(11).TextColor(p.muted).Padding(10)
+					} else if shown == 0 {
+						ui.Text(c, "没有匹配的提交").FontSize(11).TextColor(p.muted).Padding(10)
+					}
+				})
+			})
+		}
+		if a.logDetailOn {
+			// The detail panel takes its share of the room, on the
+			// right, and the divider between them can be dragged.
+			ui.SplitPercent(c, &a.logShare, list, func() { a.logDetailView(c, p) }).
+				FillWidth().FillHeight().MinWidth(0)
+		} else {
+			list()
+		}
 	})
 }
 
@@ -1079,7 +1081,7 @@ func (a *app) logBranchPanel(c *ui.Context, p palette) {
 	match := func(name string) bool {
 		return query == "" || strings.Contains(strings.ToLower(name), query)
 	}
-	ui.Column(c).Width(120).Shrink(0).FillHeight().Children(func() {
+	ui.Column(c).FillWidth().MinWidth(80).FillHeight().Children(func() {
 		ui.Row(c).FillWidth().Height(32).Padding(0, 6).AlignItems(ui.Center).Children(func() {
 			ui.TextInput(c, &a.logBranchQuery).FillWidth().Height(24).Padding(2, 6).Placeholder("搜索分支…").Label("搜索分支")
 		})

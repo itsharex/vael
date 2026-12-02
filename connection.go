@@ -209,11 +209,12 @@ func (a *app) connectionDialog(c *ui.Context, p palette) {
 				hint = "UI 运行在 Windows；核心运行在对应 WSL 发行版中。"
 			}
 			if config.Kind == "docker" {
-				targetLabel = "运行中的容器名称或 ID"
 				hint = "使用 Docker Go 客户端连接；Docker Host 留空时自动检测本机配置。"
 			}
-			ui.Text(c, targetLabel).FontSize(12).TextColor(p.muted)
-			ui.TextInput(c, &config.Target).FillWidth().ReadOnly(a.connecting).Label("环境目标")
+			if config.Kind != "docker" {
+				ui.Text(c, targetLabel).FontSize(12).TextColor(p.muted)
+				ui.TextInput(c, &config.Target).FillWidth().ReadOnly(a.connecting).Label("环境目标")
+			}
 			if config.Kind == core.KindSSH {
 				ui.Row(c).Gap(6).Children(func() {
 					for _, auth := range []string{"key", "password"} {

@@ -14,7 +14,7 @@ type Agent struct {
 	Name    string            `json:"name"`
 	Command string            `json:"command"`
 	Env     map[string]string `json:"env,omitempty"`
-	// Icon is the registry's icon URL, or a persistent local identicon seed.
+	// Icon is a registry icon URL, local identicon seed, or selected image.
 	Icon string `json:"icon,omitempty"`
 }
 

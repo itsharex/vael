@@ -28,6 +28,8 @@ type Session struct {
 	Active                         string
 	SideWidth, EditorShare         float32
 	CommitShare                    float32
+	LogBranchShare                 float32
+	CompactFolders                 bool
 	DiffUnified                    bool
 	Sidebar, Terminal, Dark, Wrap  bool
 	RightPanel                     bool

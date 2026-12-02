@@ -529,9 +529,7 @@ func (a *app) agentSettingsRow(c *ui.Context, p palette, agent workspace.Agent) 
 		b.Background(p.edge)
 	}
 	b.Children(func() {
-		if svg := a.agentSVG(agent); svg != nil {
-			ui.Icon(c, svg).Size(14, 14).TextColor(p.muted)
-		}
+		a.drawAgentIcon(c, agent, 14, p.muted)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, agent.Name).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")
 			ui.Text(c, agent.Command).FontSize(10).TextColor(p.muted).
@@ -573,8 +571,11 @@ func (a *app) agentEditView(c *ui.Context, p palette) {
 		ui.Text(c, "更改启动命令后，下次启动 Agent 时生效。").FontSize(9.5).TextColor(p.muted)
 		if agent := a.agentByName(a.agentEditName); agent != nil {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, a.agentSVG(*agent)).Size(24, 24).TextColor(p.accent)
+				a.drawAgentIcon(c, *agent, 24, p.accent)
 				ui.Text(c, "Agent 图标").FontSize(10.5).TextColor(p.muted).Grow(1)
+				if quiet(c, "选择图片", false, p) {
+					a.chooseAgentImage(a.agentEditName)
+				}
 				if agent.Icon == "" || strings.HasPrefix(agent.Icon, agentIdenticonPrefix) {
 					if quiet(c, "重新生成", false, p) {
 						a.regenerateAgentIcon(a.agentEditName)
@@ -794,6 +795,21 @@ func (a *app) registryMatches() []acpRegistryAgent {
 // agentAddView is the form that adds an agent of the user's own.
 func (a *app) agentAddView(c *ui.Context, p palette) {
 	ui.Column(c).FillWidth().Padding(8).Gap(8).Background(p.wash).Radius(6).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			if a.agentAddIcon != "" {
+				if img := a.agentImage(workspace.Agent{Icon: a.agentAddIcon}); img != nil {
+					ui.Image(c, img).Size(24, 24).Fit(ui.Cover).Radius(4)
+				} else {
+					ui.Icon(c, agentIcon).Size(24, 24)
+				}
+			} else {
+				ui.Icon(c, agentIcon).Size(24, 24)
+			}
+			ui.Text(c, "Agent 图标").FontSize(10.5).TextColor(p.muted).Grow(1)
+			if quiet(c, "选择图片", false, p) {
+				a.chooseAgentImage("")
+			}
+		})
 		name := ui.TextInput(c, &a.agentAddName).FillWidth().Height(28).Padding(2, 6).
 			Placeholder("名称，如 Claude Code").Label("Agent 名称")
 		command := ui.TextInput(c, &a.agentAddCommand).FillWidth().Height(28).Padding(2, 6).
@@ -822,7 +838,11 @@ func (a *app) addAgentFromForm() {
 		a.message = "已有同名 Agent。"
 		return
 	}
-	if err := a.agents.Add(workspace.Agent{Name: name, Command: command, Icon: newAgentIdenticon()}); err != nil {
+	icon := a.agentAddIcon
+	if icon == "" {
+		icon = newAgentIdenticon()
+	}
+	if err := a.agents.Add(workspace.Agent{Name: name, Command: command, Icon: icon}); err != nil {
 		a.report(err)
 		return
 	}
@@ -831,6 +851,6 @@ func (a *app) addAgentFromForm() {
 	}
 	a.agentChosen = name
 	a.agentAddOpen = false
-	a.agentAddName, a.agentAddCommand = "", ""
+	a.agentAddName, a.agentAddCommand, a.agentAddIcon = "", "", ""
 	a.saveAgents()
 }

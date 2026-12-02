@@ -201,6 +201,7 @@ type app struct {
 	sideWidth, editorShare           float32
 	win                              *mygo.Window
 	root                             string
+	compactFolders                   bool
 	entries                          map[string][]workspace.Entry
 	expanded                         map[string]bool
 	loading                          map[string]bool
@@ -220,6 +221,7 @@ type app struct {
 	pageGuide                        int
 	rightPanel                       bool
 	rightShare, logShare             float32
+	logBranchShare                   float32
 	commitShare                      float32
 	diffLayout                       editor.DiffLayout
 	rightSection                     string
@@ -233,6 +235,8 @@ type app struct {
 	branchOpen                       bool
 	commits                          []string
 	commitsLoading                   bool
+	commitMore                       bool
+	commitQuery                      string
 	commitCancel                     context.CancelFunc
 	logCommits                       []logCommit
 	logShown                         []logCommit
@@ -354,6 +358,7 @@ type app struct {
 	settingsShown                    int
 	agentAddOpen                     bool
 	agentAddName, agentAddCommand    string
+	agentAddIcon                     string
 	agentEditName                    string
 	agentEditValueName               string
 	agentEditCommand                 string
@@ -372,9 +377,13 @@ type app struct {
 	agentHistoryLoading              bool
 	agentHistoryErr                  string
 	agentImportOpen                  bool
+	agentImportName                  string
+	agentImportAgentMenu             bool
+	agentPendingHistory              *acpSessionInfo
 	agentLoading                     bool
 	agentModes                       []acpMode
 	agentIcons                       map[string]*ui.SVG
+	agentImages                      map[string]ui.ImageSource
 	agentIconBusy                    map[string]bool
 	messageKind                      string
 	agentModeID                      string
@@ -431,7 +440,7 @@ type app struct {
 
 func newApp() *app {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &app{projectCtx: ctx, projectCancel: cancel, backend: core.NewLocal(), chats: workspace.Chats{}, notifyAgent: true, pluginStates: workspace.PluginStates{}, pluginStorage: workspace.PluginStorage{}, activitySize: 28, lsps: map[string]*lspSession{}, debugBreaks: dapBreaks{}, debugShare: 62, pendingCaret: map[string]editor.Pos{}, sideWidth: 248, rightShare: 72, logShare: 74, rightSection: "outline", bottomTab: "terminal", editorShare: 62, splitShare: 50, inlinePreviewShare: 50, stamps: map[string]workspace.Stamp{}, stale: map[string]string{}, commandUses: map[string]int{}, entries: map[string][]workspace.Entry{}, expanded: map[string]bool{}, loading: map[string]bool{}, themeID: "vael-dark", iconID: "badges", fontFamily: "monospace", minimap: true, sidebar: true, section: "files", guides: true, autoClose: true, numbers: true, selected: -1, termSelected: -1, registryStatus: map[string]string{}, registryHas: map[string]bool{}, agentIcons: map[string]*ui.SVG{}, agentIconBusy: map[string]bool{}, agentCaretPending: -1, logLocalOpen: true, logRemoteOpen: true, logRemoteClosed: map[string]bool{}, logGraphOn: true, logDetailOn: true}
+	return &app{projectCtx: ctx, projectCancel: cancel, backend: core.NewLocal(), chats: workspace.Chats{}, notifyAgent: true, pluginStates: workspace.PluginStates{}, pluginStorage: workspace.PluginStorage{}, activitySize: 28, lsps: map[string]*lspSession{}, debugBreaks: dapBreaks{}, debugShare: 62, pendingCaret: map[string]editor.Pos{}, sideWidth: 248, rightShare: 72, logShare: 74, logBranchShare: 20, rightSection: "outline", bottomTab: "terminal", editorShare: 62, splitShare: 50, inlinePreviewShare: 50, stamps: map[string]workspace.Stamp{}, stale: map[string]string{}, commandUses: map[string]int{}, entries: map[string][]workspace.Entry{}, expanded: map[string]bool{}, loading: map[string]bool{}, themeID: "vael-dark", iconID: "badges", fontFamily: "monospace", minimap: true, sidebar: true, section: "files", guides: true, autoClose: true, numbers: true, selected: -1, termSelected: -1, registryStatus: map[string]string{}, registryHas: map[string]bool{}, agentIcons: map[string]*ui.SVG{}, agentImages: map[string]ui.ImageSource{}, agentIconBusy: map[string]bool{}, agentCaretPending: -1, logLocalOpen: true, logRemoteOpen: true, logRemoteClosed: map[string]bool{}, logGraphOn: true, logDetailOn: true}
 }
 func (a *app) active() *fileTab {
 	if a.split && a.focusPane == 1 {
@@ -591,6 +600,7 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 	a.repo, a.refreshing, a.gitBusy = nil, false, false
 	a.cancelReconnectTimer()
 	a.branches, a.commits, a.branchOpen = nil, nil, false
+	a.commitMore, a.commitQuery = false, ""
 	a.branchesLoading, a.commitsLoading = false, false
 	if a.logCancel != nil {
 		a.logCancel()

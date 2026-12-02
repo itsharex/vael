@@ -358,7 +358,7 @@ func (a *app) agentCompletion(c *ui.Context, p palette, input ui.Element) {
 				a.agentMentionSelected = i
 				a.chooseAgentCandidate(candidate)
 			}
-		}).Width(360).MaxHeight(150).Background(p.wash)
+		}).FillWidth().MaxHeight(150).Background(p.wash)
 	})
 	if popup.Valid() {
 		popup.AttachTo(input, ui.AnchorTopStart, ui.AnchorBottomStart)

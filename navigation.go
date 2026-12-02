@@ -534,7 +534,7 @@ func (a *app) snapshot() workspace.Session {
 		AutoSave: a.autoSave, TrimOnSave: a.trimOnSave, FinalNewline: a.finalNewline,
 		FormatOnSave: a.formatOnSave, Minimap: &a.minimap,
 		NoNotify:    !a.notifyAgent,
-		CommitShare: a.commitShare, DiffUnified: a.diffLayout == editor.DiffUnified}
+		CommitShare: a.commitShare, LogBranchShare: a.logBranchShare, CompactFolders: a.compactFolders, DiffUnified: a.diffLayout == editor.DiffUnified}
 	s.Recent = append([]string(nil), a.recentFiles...)
 	s.SearchPath = a.searchPath
 	s.SavedSearches = append([]workspace.SavedSearch(nil), a.savedSearches...)
@@ -595,6 +595,10 @@ func (a *app) applyLayout(s workspace.Session) {
 	if s.CommitShare > 0 && s.CommitShare < 100 {
 		a.commitShare = s.CommitShare
 	}
+	if s.LogBranchShare >= 10 && s.LogBranchShare <= 40 {
+		a.logBranchShare = s.LogBranchShare
+	}
+	a.compactFolders = s.CompactFolders
 	a.diffLayout = editor.DiffSplit
 	if s.DiffUnified {
 		a.diffLayout = editor.DiffUnified

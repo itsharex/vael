@@ -53,6 +53,7 @@ func main() {
 		a.pendingLaunchFiles = append([]launchFile(nil), launch.files...)
 		a.pendingNewFiles = append([]string(nil), launch.newFiles...)
 		if pathErr == nil {
+			a.pluginStore.URL = defaultPluginStoreURL
 			a.agentsPath = filepath.Join(filepath.Dir(sessionPath), "agents.json")
 			a.loadAgents()
 			a.chatsPath = filepath.Join(filepath.Dir(sessionPath), "chats.json")
@@ -73,6 +74,9 @@ func main() {
 			a.pluginStorePath = filepath.Join(filepath.Dir(sessionPath), "plugin-store.json")
 			if saved, err := workspace.LoadPluginStore(a.pluginStorePath); err == nil {
 				a.pluginStore = saved
+			}
+			if a.pluginStore.URL == "" {
+				a.pluginStore.URL = defaultPluginStoreURL
 			}
 			a.loadPlugins()
 			a.loadPluginStore(false)

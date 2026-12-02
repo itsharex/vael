@@ -14,6 +14,10 @@ import (
 	"vael/internal/workspace"
 )
 
+// The dedicated plugins-index release is updated whenever the catalog is
+// published, so this URL always serves Vael's latest plugin index.
+const defaultPluginStoreURL = "https://github.com/tk103331/vael/releases/download/plugins-index/plugins.json"
+
 // The store of the plugins: an index the editor reads, and installs from.
 // The index is a JSON file with the plugins it offers; the editor reads
 // it now and then, and keeps it for a while.

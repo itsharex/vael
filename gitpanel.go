@@ -169,12 +169,25 @@ func (a *app) openConflict(change workspace.Change) {
 func (a *app) gitHistoryView(c *ui.Context, p palette) {
 	ui.Column(c).Fill().MinHeight(0).Gap(3).Children(func() {
 		a.gitSectionCount(c, p, "提交历史", len(a.commits))
+		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &a.commitQuery).FillWidth().Height(24).Padding(1, 5).
+				Placeholder("检索提交说明或哈希…").Label("检索提交历史")
+			if a.commitMore && quiet(c, "加载更多", false, p) && !a.commitsLoading {
+				a.loadCommits()
+			}
+		})
 		ui.Scroll(c).Label("提交历史列表").FillWidth().Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().Gap(0).Children(func() {
 				if a.commitsLoading {
 					ui.Text(c, "正在读取提交…").FontSize(11).TextColor(p.muted).Padding(2)
 				}
+				shown := 0
+				query := strings.ToLower(strings.TrimSpace(a.commitQuery))
 				for _, line := range a.commits {
+					if query != "" && !strings.Contains(strings.ToLower(line), query) {
+						continue
+					}
+					shown++
 					hash, subject := line, ""
 					if i := strings.Index(line, " "); i > 0 {
 						hash, subject = line[:i], strings.TrimSpace(line[i+1:])
@@ -193,8 +206,12 @@ func (a *app) gitHistoryView(c *ui.Context, p palette) {
 						a.openCommitDiff(hash, subject)
 					}
 				}
-				if len(a.commits) == 0 && !a.commitsLoading {
-					ui.Text(c, "没有提交").FontSize(11).TextColor(p.muted).Padding(2)
+				if shown == 0 && !a.commitsLoading {
+					message := "没有提交"
+					if len(a.commits) > 0 {
+						message = "没有匹配的提交"
+					}
+					ui.Text(c, message).FontSize(11).TextColor(p.muted).Padding(2)
 				}
 			})
 		})

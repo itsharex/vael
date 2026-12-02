@@ -60,6 +60,18 @@ var uiThemes = []uiTheme{
 	},
 }
 
+var (
+	typeScriptFileIcon = lineIcon(`<path d="M5 2h9l5 5v15H5z"/><path d="M14 2v5h5M8 13h7M8 17h5"/><path d="M8 10h2"/>`)
+	javaScriptFileIcon = lineIcon(`<path d="M5 2h9l5 5v15H5z"/><path d="M14 2v5h5M8 12h7M8 16h7M8 19h4"/>`)
+	pythonFileIcon     = lineIcon(`<path d="M12 3c-4 0-4 2-4 4v3h7v2H5a3 3 0 0 0-3 3v2c0 3 3 4 6 4"/><path d="M12 21c4 0 4-2 4-4v-3H9v-2h10a3 3 0 0 0 3-3V7c0-3-3-4-6-4"/><circle cx="11" cy="6" r=".7"/><circle cx="13" cy="18" r=".7"/>`)
+	rustFileIcon       = lineIcon(`<path d="m12 2 2.3 2 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.3-2-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z"/><circle cx="12" cy="12" r="3"/>`)
+	markdownFileIcon   = lineIcon(`<path d="M4 3h12l4 4v14H4z"/><path d="M16 3v4h4M7 16v-5l2.5 3 2.5-3v5M15 13h3m-1.5-1.5L18 13l-1.5 1.5"/>`)
+	mediaFileIcon      = lineIcon(`<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m10 8 6 4-6 4z"/>`)
+	archiveFileIcon    = lineIcon(`<path d="M4 3h16v18H4zM4 7h16M10 7v3h4V7m-2 3v2m-1 2h2m-2 2h2"/>`)
+	lockFileIcon       = lineIcon(`<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>`)
+	containerFileIcon  = lineIcon(`<path d="M3 8h18v11H3zM7 4h3v4H7zm7 0h3v4h-3zM3 12h18M7 12v3m5-3v3m5-3v3"/>`)
+)
+
 // paletteOf builds the colours of a theme from the colours of its parts:
 // the surfaces, the words, the lines, the accent, and what means what.
 func paletteOf(wash, card, text, muted, edge, accent, selected, warn, success, danger string) palette {
@@ -151,7 +163,8 @@ var iconThemes = []struct {
 	Name string
 }{
 	{"badges", "文字徽标"},
-	{"glyphs", "图形徽标"},
+	{"glyphs", "内置文件图标"},
+	{"builtin", "Vael 文件图标"},
 }
 
 // mark is how a file is marked: its words in a badge, or an icon.
@@ -181,15 +194,24 @@ func (a *app) markFor(name string) mark {
 	if item, ok := a.pluginMark(name); ok {
 		return item
 	}
-	badge := glyphFor(name)
-	if a.iconThemeFor() != "glyphs" {
+	switch a.iconThemeFor() {
+	case "builtin":
+		if icon, color, ok := builtinFileIcon(name); ok {
+			return mark{icon: icon, color: color}
+		}
+		icon, color := builtinGlyphIcon(filepathExt(name))
+		return mark{icon: icon, color: color}
+	case "glyphs":
+		badge := glyphFor(name)
+		icon, color := glyphIcon(strings.ToLower(filepathExt(name)))
+		if icon == nil {
+			return mark{text: badge.text, color: badge.color}
+		}
+		return mark{icon: icon, color: color}
+	default:
+		badge := glyphFor(name)
 		return mark{text: badge.text, color: badge.color}
 	}
-	icon, color := glyphIcon(strings.ToLower(filepathExt(name)))
-	if icon == nil {
-		return mark{text: badge.text, color: badge.color}
-	}
-	return mark{icon: icon, color: color}
 }
 
 // glyphIcon is the icon of a kind of file, for the theme that draws icons:
@@ -213,6 +235,64 @@ func glyphIcon(ext string) (*ui.SVG, func(p palette) ui.Color) {
 		return imageIcon, func(p palette) ui.Color { return p.accent }
 	}
 	return nil, nil
+}
+
+func builtinGlyphIcon(ext string) (*ui.SVG, func(p palette) ui.Color) {
+	switch ext {
+	case ".go", ".mod", ".sum":
+		return codeIcon, func(p palette) ui.Color { return p.accent }
+	case ".ts", ".tsx", ".mts", ".cts":
+		return typeScriptFileIcon, func(p palette) ui.Color { return p.accent }
+	case ".js", ".jsx", ".mjs", ".cjs":
+		return javaScriptFileIcon, func(p palette) ui.Color { return p.warn }
+	case ".py", ".pyi", ".pyw":
+		return pythonFileIcon, func(p palette) ui.Color { return p.accent }
+	case ".rs":
+		return rustFileIcon, func(p palette) ui.Color { return p.warn }
+	case ".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".cs", ".m", ".mm":
+		return codeIcon, func(p palette) ui.Color { return p.accent }
+	case ".java", ".kt", ".kts", ".scala", ".sc", ".rb", ".php", ".swift", ".lua", ".dart", ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".hs", ".lhs", ".elm", ".groovy", ".pl", ".pm":
+		return codeIcon, func(p palette) ui.Color { return p.warn }
+	case ".json", ".jsonc", ".json5", ".yaml", ".yml", ".toml", ".ini", ".conf", ".properties", ".env", ".xml", ".csv", ".tsv", ".sql":
+		return dataIcon, func(p palette) ui.Color { return p.success }
+	case ".md", ".markdown", ".mdown", ".mkd", ".mdx", ".rst", ".adoc":
+		return markdownFileIcon, func(p palette) ui.Color { return p.accent }
+	case ".txt", ".text", ".log", ".license":
+		return docIcon, func(p palette) ui.Color { return p.muted }
+	case ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd":
+		return terminalIcon, func(p palette) ui.Color { return p.muted }
+	case ".css", ".scss", ".sass", ".less", ".styl":
+		return styleIcon, func(p palette) ui.Color { return p.warn }
+	case ".html", ".htm", ".xhtml", ".vue", ".svelte", ".astro":
+		return markupIcon, func(p palette) ui.Color { return p.warn }
+	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".bmp", ".tif", ".tiff", ".avif":
+		return imageIcon, func(p palette) ui.Color { return p.accent }
+	case ".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".mp4", ".mov", ".mkv", ".webm":
+		return mediaFileIcon, func(p palette) ui.Color { return p.accent }
+	case ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar":
+		return archiveFileIcon, func(p palette) ui.Color { return p.warn }
+	case ".lock":
+		return lockFileIcon, func(p palette) ui.Color { return p.muted }
+	}
+	return fileIcon, func(p palette) ui.Color { return p.muted }
+}
+
+func builtinFileIcon(name string) (*ui.SVG, func(p palette) ui.Color, bool) {
+	switch strings.ToLower(path.Base(name)) {
+	case ".gitignore", ".gitattributes", ".gitmodules", ".gitconfig":
+		return gitIcon, func(p palette) ui.Color { return p.warn }, true
+	case "dockerfile", "containerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml":
+		return containerFileIcon, func(p palette) ui.Color { return p.accent }, true
+	case "makefile", "justfile", "taskfile.yml", "taskfile.yaml":
+		return terminalIcon, func(p palette) ui.Color { return p.warn }, true
+	case "readme", "readme.md", "license", "copying", "notice":
+		return markdownFileIcon, func(p palette) ui.Color { return p.accent }, true
+	case "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb":
+		return dataIcon, func(p palette) ui.Color { return p.success }, true
+	case "go.mod", "go.sum", "cargo.toml", "cargo.lock":
+		return codeIcon, func(p palette) ui.Color { return p.accent }, true
+	}
+	return nil, nil, false
 }
 
 // filepathExt is the extension of a name, in lower case.

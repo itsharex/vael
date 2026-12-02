@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"vael/internal/workspace"
 )
 
 type palette struct {
@@ -92,6 +93,7 @@ var alertIcon = lineIcon(`<path d="M12 3 2 21h20L12 3z"/><line x1="12" y1="9" x2
 var agentIcon = lineIcon(`<path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/>`)
 var historyIcon = lineIcon(`<path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 4 3 9 8 9"/><polyline points="12 7 12 12 16 14"/>`)
 var symbolsIcon = lineIcon(`<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>`)
+var compactTreeIcon = lineIcon(`<path d="M4 6h4m3 0h4m3 0h2M4 12h4m3 0h4m3 0h2M4 18h4m3 0h4m3 0h2"/><path d="M8 4v4m0 2v4m0 2v4"/>`)
 
 func (a *app) activityView(c *ui.Context, p palette) {
 	// As wide as the strip of the tool window at the bottom.
@@ -733,6 +735,13 @@ func (a *app) sidebarView(c *ui.Context, p palette) {
 func (a *app) filesHeader(c *ui.Context, p palette) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 		ui.Text(c, strings.ToUpper(filepath.Base(a.root))).FontSize(10.5).FontWeight(650).TextColor(p.muted).Grow(1)
+		tip := "合并单子目录"
+		if a.compactFolders {
+			tip = "逐层显示目录"
+		}
+		if iconButton(c, compactTreeIcon, tip, a.compactFolders, p) {
+			a.compactFolders = !a.compactFolders
+		}
 		if iconButton(c, refreshIcon, "刷新文件树与仓库", false, p) {
 			a.refreshIndex()
 			a.loadDir(a.root)
@@ -775,13 +784,14 @@ func (a *app) treeWidth(c *ui.Context, dir string, depth int) float32 {
 		if !e.Dir && a.filter != "" && !strings.Contains(strings.ToLower(e.Name), strings.ToLower(a.filter)) {
 			continue
 		}
-		name, _ := c.MeasureText(0, ui.Span{Text: e.Name, Size: 12})
+		chain, label := a.treeFolderChain(e)
+		name, _ := c.MeasureText(0, ui.Span{Text: label, Size: 12})
 		// The indent, the name, the icons before it, and a little room:
 		// the name is shown whole, and the scroll shows the part of a
 		// long one the panel cannot.
 		width = max(width, float32(8+depth*13)+name+44)
-		if e.Dir && a.expanded[e.Path] {
-			width = max(width, a.treeWidth(c, e.Path, depth+1))
+		if e.Dir && treeChainExpanded(a.expanded, chain) {
+			width = max(width, a.treeWidth(c, chain[len(chain)-1].Path, depth+1))
 		}
 	}
 	return width
@@ -799,9 +809,14 @@ func (a *app) tree(c *ui.Context, p palette, dir string, depth int, width float3
 			continue
 		}
 		e := e
+		chain, displayName := a.treeFolderChain(e)
+		if e.Dir && len(chain) > 1 {
+			e = chain[len(chain)-1]
+		}
+		expanded := treeChainExpanded(a.expanded, chain)
 		left := float32(8 + depth*13)
 		row := ui.ButtonBase(c).Width(width).Height(28).Radius(6).
-			Padding(0, 8, 0, left).AlignItems(ui.Center).Label(e.Name)
+			Padding(0, 8, 0, left).AlignItems(ui.Center).Label(displayName)
 		active := a.active()
 		if active != nil && active.path == e.Path {
 			row.Background(p.selected)
@@ -811,12 +826,12 @@ func (a *app) tree(c *ui.Context, p palette, dir string, depth int, width float3
 		row.Children(func() {
 			if e.Dir {
 				chevron := chevronRightIcon
-				if a.expanded[e.Path] {
+				if expanded {
 					chevron = chevronDownIcon
 				}
 				ui.Icon(c, chevron).Size(10, 10).TextColor(p.muted)
 				ui.Icon(c, folderIcon).Size(13, 13).TextColor(p.accent)
-				ui.Text(c, e.Name).FontSize(12).TextColor(p.text).Grow(1).SingleLine()
+				ui.Text(c, displayName).FontSize(12).TextColor(p.text).Grow(1).SingleLine()
 			} else {
 				nameColor, tip := a.treeColor(e.Path, p)
 				ui.Box(c).Width(22).Children(func() {
@@ -866,19 +881,57 @@ func (a *app) tree(c *ui.Context, p palette, dir string, depth int, width float3
 			a.openFile(e.Path)
 		} else if row.Clicked() {
 			if e.Dir {
-				a.expanded[e.Path] = !a.expanded[e.Path]
-				if a.expanded[e.Path] {
-					a.loadDir(e.Path)
+				if expanded {
+					for _, folder := range chain {
+						delete(a.expanded, folder.Path)
+					}
+				} else {
+					a.expanded[chain[0].Path] = true
+					a.loadDir(chain[0].Path)
 				}
 			} else {
 				a.openPreview(e.Path)
 			}
 		}
-		if e.Dir && a.expanded[e.Path] {
+		if e.Dir && expanded {
 			a.tree(c, p, e.Path, depth+1, width)
 		}
 	}
 }
+
+func (a *app) treeFolderChain(entry workspace.Entry) ([]workspace.Entry, string) {
+	chain := []workspace.Entry{entry}
+	if !entry.Dir || !a.compactFolders {
+		return chain, entry.Name
+	}
+	for len(chain) < 40 {
+		last := chain[len(chain)-1]
+		children, loaded := a.entries[last.Path]
+		if !loaded {
+			a.loadDir(last.Path)
+			break
+		}
+		if len(children) != 1 || !children[0].Dir {
+			break
+		}
+		chain = append(chain, children[0])
+	}
+	parts := make([]string, len(chain))
+	for i, folder := range chain {
+		parts[i] = folder.Name
+	}
+	return chain, strings.Join(parts, "/")
+}
+
+func treeChainExpanded(expanded map[string]bool, chain []workspace.Entry) bool {
+	for _, folder := range chain {
+		if expanded[folder.Path] {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) editorView(c *ui.Context, p palette) {
 	a.updateFocusPane()
 	a.syncVideoPlayback()

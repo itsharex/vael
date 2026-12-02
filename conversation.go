@@ -150,7 +150,7 @@ func (a *app) sortChatTabs() {
 // panel, then loads it: the agent replays it over session/update.
 func (a *app) openHistorySession(session acpSessionInfo) {
 	a.ensureChats()
-	if !a.agentCanLoad || a.agentConn == nil {
+	if a.agentConn != nil && a.agentActiveName == session.Agent && !a.agentCanLoad {
 		a.message = "这个 Agent 不支持加载历史会话。"
 		return
 	}
@@ -186,6 +186,15 @@ func (a *app) openHistorySession(session acpSessionInfo) {
 	a.sortChatTabs()
 	a.chatActivate(a.chatIndexOf(tab))
 	a.rightPanel, a.rightSection = true, "agent"
+	if a.agentConn == nil || a.agentActiveName != agent {
+		a.agentPendingHistory = &session
+		a.agentChosen = agent
+		if a.agentConn != nil {
+			a.stopAgent()
+		}
+		a.startAgent()
+		return
+	}
 	a.loadAgentSession(session)
 }
 

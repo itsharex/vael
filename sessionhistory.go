@@ -47,6 +47,9 @@ func (a *app) agentHistoryButton(c *ui.Context, p palette) {
 // agentHistoryMenu is the list of sessions the agent told us of.
 func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 	ui.Column(c).Width(340).Padding(6).Gap(2).Children(func() {
+		if a.agentImportOpen {
+			a.agentImportAgentSelector(c, p)
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			if a.agentImportOpen {
 				ui.Text(c, "导入会话").FontSize(11.5).FontWeight(650).TextColor(p.text).Grow(1)
@@ -55,9 +58,13 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 				}
 			} else {
 				ui.Text(c, "会话历史").FontSize(11.5).FontWeight(650).TextColor(p.text).Grow(1)
-				if a.agentConn != nil && a.agentCanList && quiet(c, "导入会话", false, p) {
+				if len(a.agents.Items) > 0 && quiet(c, "导入会话", false, p) {
 					a.agentImportOpen = true
-					if !a.agentSessionsLoaded {
+					a.agentImportName = a.agentActiveName
+					if a.agentImportName == "" {
+						a.agentImportName = a.chosenAgentName()
+					}
+					if a.agentConn != nil && a.agentCanList && !a.agentSessionsLoaded {
 						a.loadAgentSessions()
 					}
 				}
@@ -67,6 +74,8 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 			}
 		})
 		switch {
+		case a.agentImportOpen && a.agentStarting:
+			ui.Text(c, "正在启动 Agent 并读取会话…").FontSize(10).TextColor(p.muted).Padding(4, 4)
 		case a.agentConn == nil:
 			ui.Text(c, "先启动 Agent 再查看会话历史。").
 				FontSize(10).TextColor(p.muted).Padding(4, 4)
@@ -88,7 +97,7 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 				})
 			})
 		case len(a.agentSessions) == 0:
-			ui.Text(c, "这个项目里还没有由 Vael 创建的历史会话。").FontSize(10).TextColor(p.muted).Padding(4, 4)
+			ui.Text(c, "还没有由 Vael 管理的历史会话。").FontSize(10).TextColor(p.muted).Padding(4, 4)
 		default:
 			now := time.Now()
 			var pinned []acpSessionInfo
@@ -133,6 +142,80 @@ func (a *app) agentHistoryMenu(c *ui.Context, p palette) {
 	})
 }
 
+func (a *app) agentImportAgentSelector(c *ui.Context, p palette) {
+	name := a.agentImportName
+	if name == "" {
+		name = a.agentActiveName
+	}
+	if name == "" {
+		name = a.chosenAgentName()
+	}
+	label := name
+	if label == "" {
+		label = "选择 Agent"
+	}
+	open := a.agentImportAgentMenu
+	b := ui.ButtonBase(c).FillWidth().Height(28).Padding(0, 8).Gap(5).Radius(5).AlignItems(ui.Center).Label("Agent：" + label)
+	if open {
+		b.Background(p.selected)
+	} else if b.Hovered() {
+		b.Background(p.edge)
+	}
+	b.Children(func() {
+		ui.Text(c, "Agent："+label).FontSize(10.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+		ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
+	})
+	if b.Clicked() {
+		a.agentImportAgentMenu = !open
+	}
+	ui.Popover(c, b, &open, func() {
+		ui.Column(c).Width(260).Padding(5).Gap(1).Children(func() {
+			for _, item := range a.agents.Items {
+				item := item
+				row := ui.ButtonBase(c).FillWidth().Height(28).Padding(0, 7).Radius(4).AlignItems(ui.Center).Label(item.Name)
+				if item.Name == name {
+					row.Background(p.selected)
+				} else if row.Hovered() {
+					row.Background(p.edge)
+				}
+				row.Children(func() {
+					ui.Text(c, item.Name).FontSize(10.5).TextColor(p.text).Grow(1)
+					if item.Name == name {
+						ui.Icon(c, checkIcon).Size(10, 10).TextColor(p.accent)
+					}
+				})
+				if row.Clicked() {
+					a.agentImportAgentMenu = false
+					a.selectImportAgent(item.Name)
+				}
+			}
+		})
+	})
+	if !open {
+		a.agentImportAgentMenu = false
+	}
+}
+
+func (a *app) selectImportAgent(name string) {
+	if name == "" {
+		return
+	}
+	a.agentImportName = name
+	if a.agentConn != nil && a.agentActiveName == name {
+		a.loadAgentSessions()
+		return
+	}
+	if a.agentConn != nil {
+		a.stopAgent()
+	}
+	a.agentChosen = name
+	a.agentAvailableSessions = nil
+	a.agentSessionsLoaded = false
+	a.agentHistoryErr = ""
+	a.agentImportOpen = true
+	a.startAgent()
+}
+
 func (a *app) agentImportRow(c *ui.Context, p palette, session acpSessionInfo) {
 	meta := a.chatMetaOf(session.SessionID, session.Agent)
 	ui.Row(c).FillWidth().Height(38).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -162,8 +245,12 @@ func (a *app) importAgentSession(session acpSessionInfo) {
 	meta.Agent = agent
 	meta.SessionID = session.SessionID
 	meta.CreatedByVael = true
+	if meta.Title == "" {
+		meta.Title = strings.TrimSpace(session.Title)
+	}
+	meta.UpdatedAt = session.UpdatedAt
 	a.setChatMeta(session.SessionID, meta, agent)
-	a.agentSessions = a.vaelChatSessions(a.agentAvailableSessions)
+	a.agentSessions = a.managedChatSessions(a.agentAvailableSessions)
 	a.agentImportOpen = false
 }
 
@@ -278,13 +365,60 @@ func (a *app) loadAgentSessions() {
 				sessions[i].Agent = agent
 			}
 			a.agentAvailableSessions = sessions
-			imported := a.vaelChatSessions(sessions)
+			imported := a.managedChatSessions(sessions)
 			sort.SliceStable(imported, func(i, j int) bool {
 				return imported[i].UpdatedAt > imported[j].UpdatedAt
 			})
 			a.agentSessions = imported
 		})
 	}()
+}
+
+// managedChatSessions combines Vael's persisted session index with fresh
+// details from the currently connected ACP Agent.
+func (a *app) managedChatSessions(sessions []acpSessionInfo) []acpSessionInfo {
+	byKey := make(map[string]acpSessionInfo, len(sessions)+len(a.chats))
+	for _, s := range sessions {
+		if s.Agent == "" {
+			s.Agent = a.agentActiveName
+		}
+		if a.chatMetaOf(s.SessionID, s.Agent).CreatedByVael {
+			byKey[chatMetaKey(s.Agent, s.SessionID)] = s
+		}
+	}
+	for key, meta := range a.chats {
+		if !meta.CreatedByVael {
+			continue
+		}
+		id := meta.SessionID
+		agent := meta.Agent
+		if i := strings.IndexByte(key, '\x1f'); i >= 0 {
+			if agent == "" {
+				agent = key[:i]
+			}
+			if id == "" {
+				id = key[i+1:]
+			}
+		}
+		if id == "" {
+			id = key
+		}
+		if agent == "" {
+			agent = a.chosenAgentName()
+		}
+		if agent == "" || id == "" {
+			continue
+		}
+		k := chatMetaKey(agent, id)
+		if _, ok := byKey[k]; !ok {
+			byKey[k] = acpSessionInfo{SessionID: id, Agent: agent, Title: meta.Title, UpdatedAt: meta.UpdatedAt}
+		}
+	}
+	result := make([]acpSessionInfo, 0, len(byKey))
+	for _, s := range byKey {
+		result = append(result, s)
+	}
+	return result
 }
 
 // loadAgentSession brings a previous session back: the agent replays its

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -73,9 +74,10 @@ func (a *app) loadCommits() {
 	ctx, cancel := context.WithCancel(a.projectCtx)
 	a.commitCancel = cancel
 	generation, root := a.generation, a.repo.Root
+	skip := len(a.commits)
 	backend := a.backend
 	go func() {
-		output, err := backend.Git(ctx, root, "log", "--oneline", "--no-decorate", "-20")
+		output, err := backend.Git(ctx, root, "log", "--oneline", "--no-decorate", "-20", fmt.Sprintf("--skip=%d", skip))
 		a.update(func() {
 			if generation != a.generation {
 				return
@@ -89,12 +91,14 @@ func (a *app) loadCommits() {
 			if err != nil {
 				return
 			}
-			a.commits = nil
+			added := 0
 			for _, line := range strings.Split(strings.TrimRight(output, "\n"), "\n") {
 				if line != "" {
 					a.commits = append(a.commits, line)
+					added++
 				}
 			}
+			a.commitMore = added == 20
 		})
 	}()
 }
