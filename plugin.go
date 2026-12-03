@@ -490,8 +490,29 @@ func (a *app) pluginSettings(c *ui.Context, p palette) {
 		return
 	}
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		a.pluginStoreView(c, p)
+		if a.pluginSettingsTab != "installed" {
+			a.pluginSettingsTab = "market"
+		}
+		ui.Row(c).FillWidth().Gap(4).Children(func() {
+			for _, tab := range []struct{ id, label string }{{"market", "市场"}, {"installed", "已安装"}} {
+				active := a.pluginSettingsTab == tab.id
+				b := ui.ButtonBase(c).Grow(1).Height(30).Padding(0, 10).Radius(5).Center().Label(tab.label)
+				if active {
+					b.Background(p.selected)
+				} else if b.Hovered() {
+					b.Background(p.edge)
+				}
+				b.Children(func() { ui.Text(c, tab.label).FontSize(11).FontWeight(600).TextColor(p.text) })
+				if b.Clicked() {
+					a.pluginSettingsTab = tab.id
+				}
+			}
+		})
 		ui.Divider(c)
+		if a.pluginSettingsTab == "market" {
+			a.pluginStoreView(c, p)
+			return
+		}
 		ui.Text(c, "插件放在 "+a.pluginsDir+" 里，每个插件一个目录，里面是 plugin.json 与它的代码；"+
 			"插件带来的命令会出现在命令面板里。").FontSize(10.5).TextColor(p.muted)
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
@@ -517,7 +538,13 @@ func (a *app) pluginSettings(c *ui.Context, p palette) {
 		}
 		for _, item := range a.plugins {
 			item := item
-			ui.Column(c).FillWidth().Gap(3).Padding(8, 6).Radius(6).Background(p.wash).Children(func() {
+			row := ui.ButtonBase(c).FillWidth().Padding(8, 6).Radius(6).Label("插件 " + item.manifest.Name)
+			if row.Hovered() {
+				row.Background(p.edge)
+			} else {
+				row.Background(p.wash)
+			}
+			row.Children(func() {
 				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 						ui.Text(c, item.manifest.Name).FontSize(12).TextColor(p.text).SingleLine().Ellipsis("…")

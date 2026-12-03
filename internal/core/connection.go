@@ -20,7 +20,7 @@ import (
 // Version is the version of the core and of the app that speaks with it.
 // It changes with the core's behavior, so that a remote one is replaced
 // when it is older.
-const Version = "0.9.2"
+const Version = "0.9.4"
 
 // Connection describes how to reach the machine the core runs on. The
 // credentials are kept outside the editor's saved settings.

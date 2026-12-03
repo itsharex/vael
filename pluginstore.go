@@ -190,7 +190,18 @@ func (a *app) pluginStoreView(c *ui.Context, p palette) {
 			shown++
 			entry := entry
 			installed := a.installedVersion(entry.ID)
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 2).Children(func() {
+			label := "安装"
+			if installed != "" {
+				label = "重新安装"
+				if entry.Newer(installed) {
+					label = "更新到 " + entry.Version
+				}
+			}
+			row := ui.ButtonBase(c).FillWidth().Height(46).Padding(4, 6).Gap(8).Radius(5).AlignItems(ui.Center).Label(label + " " + entry.Label())
+			if row.Hovered() {
+				row.Background(p.edge)
+			}
+			row.Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Text(c, entry.Label()).FontSize(11.5).TextColor(p.text).SingleLine().Ellipsis("…")
 					detail := entry.Description
@@ -204,26 +215,20 @@ func (a *app) pluginStoreView(c *ui.Context, p palette) {
 						ui.Text(c, detail).FontSize(9.5).TextColor(p.muted).SingleLine().Ellipsis("…")
 					}
 				})
-				label := "安装"
-				if installed != "" {
-					label = "重新安装"
-					if entry.Newer(installed) {
-						label = "更新到 " + entry.Version
-					}
-				}
-				if quiet(c, label, false, p) {
-					go func() {
-						err := a.installPluginFromStore(entry)
-						a.update(func() {
-							if err != nil {
-								a.message, a.messageKind = err.Error(), "error"
-								return
-							}
-							a.message, a.messageKind = "已安装 "+entry.Label(), "success"
-						})
-					}()
-				}
+				ui.Text(c, label).FontSize(10.5).TextColor(p.accent)
 			})
+			if row.Clicked() {
+				go func() {
+					err := a.installPluginFromStore(entry)
+					a.update(func() {
+						if err != nil {
+							a.message, a.messageKind = err.Error(), "error"
+							return
+						}
+						a.message, a.messageKind = "已安装 "+entry.Label(), "success"
+					})
+				}()
+			}
 		}
 		if shown == 0 && len(a.pluginStore.Plugins) > 0 {
 			ui.Text(c, "没有匹配的插件。").FontSize(10).TextColor(p.muted)

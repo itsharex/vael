@@ -535,6 +535,26 @@ func (a *app) snapshot() workspace.Session {
 		FormatOnSave: a.formatOnSave, Minimap: &a.minimap,
 		NoNotify:    !a.notifyAgent,
 		CommitShare: a.commitShare, LogBranchShare: a.logBranchShare, CompactFolders: a.compactFolders, DiffUnified: a.diffLayout == editor.DiffUnified}
+	s.DebugWatches = append([]string(nil), a.debugWatches...)
+	s.DebugExceptionState = make(map[string]bool, len(a.debugExceptionEnabled))
+	for filter, enabled := range a.debugExceptionEnabled {
+		s.DebugExceptionState[filter] = enabled
+	}
+	inlineValues := a.debugInlineValues
+	s.ShowDebugValues = &inlineValues
+	for path, lines := range a.debugBreaks {
+		for line := range lines {
+			point := a.debugBreakpointOptions[path][line]
+			point.Path, point.Line = path, line
+			s.DebugBreakpoints = append(s.DebugBreakpoints, point)
+		}
+	}
+	sort.Slice(s.DebugBreakpoints, func(i, j int) bool {
+		if s.DebugBreakpoints[i].Path != s.DebugBreakpoints[j].Path {
+			return s.DebugBreakpoints[i].Path < s.DebugBreakpoints[j].Path
+		}
+		return s.DebugBreakpoints[i].Line < s.DebugBreakpoints[j].Line
+	})
 	s.Recent = append([]string(nil), a.recentFiles...)
 	s.SearchPath = a.searchPath
 	s.SavedSearches = append([]workspace.SavedSearch(nil), a.savedSearches...)
@@ -558,6 +578,27 @@ func (a *app) snapshot() workspace.Session {
 	return s
 }
 func (a *app) applyLayout(s workspace.Session) {
+	a.debugBreaks = dapBreaks{}
+	a.debugBreakpointOptions = map[string]map[int]workspace.DebugBreakpoint{}
+	for _, point := range s.DebugBreakpoints {
+		if point.Path == "" || point.Line < 0 {
+			continue
+		}
+		if a.debugBreaks[point.Path] == nil {
+			a.debugBreaks[point.Path] = map[int]bool{}
+			a.debugBreakpointOptions[point.Path] = map[int]workspace.DebugBreakpoint{}
+		}
+		a.debugBreaks[point.Path][point.Line] = true
+		a.debugBreakpointOptions[point.Path][point.Line] = point
+	}
+	a.debugWatches = append([]string(nil), s.DebugWatches...)
+	a.debugExceptionEnabled = make(map[string]bool, len(s.DebugExceptionState))
+	for filter, enabled := range s.DebugExceptionState {
+		a.debugExceptionEnabled[filter] = enabled
+	}
+	if s.ShowDebugValues != nil {
+		a.debugInlineValues = *s.ShowDebugValues
+	}
 	a.dark, a.wrap, a.sidebar, a.showBottom, a.rightPanel = s.Dark, s.Wrap, s.Sidebar, s.Terminal, s.RightPanel
 	// A session of before themes has only whether it was dark.
 	a.themeID = s.Theme

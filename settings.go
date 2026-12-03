@@ -314,7 +314,7 @@ type settingsOption struct {
 // room its lines take.
 func (a *app) lookSettings(c *ui.Context, p palette) {
 	ui.Column(c).FillWidth().Gap(2).Children(func() {
-		// The themes, each as a swatch of its own colours.
+		// The theme chooser searches the built-in and plugin themes.
 		if a.settingsMatch("主题", "界面与编辑器的配色") {
 			ui.Row(c).FillWidth().Padding(6, 4).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -325,42 +325,51 @@ func (a *app) lookSettings(c *ui.Context, p palette) {
 		}
 		if a.settingsMatch("主题", "界面与编辑器的配色") {
 			a.settingsShown++
-			ui.Box(c).FillWidth().Padding(0, 4).Children(func() {
-				ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
-					for _, theme := range append(append([]uiTheme(nil), uiThemes...), a.pluginThemes...) {
-						theme := theme
-						a.themeSwatch(c, p, theme)
-					}
+			ui.Row(c).FillWidth().Padding(0, 4).Children(func() {
+				b := ui.ButtonBase(c).Height(28).Padding(0, 8).Radius(5).Gap(6).
+					AlignItems(ui.Center).Label("选择主题：" + a.themeName())
+				if a.themeMenuOpen {
+					b.Background(p.selected)
+				} else if b.Hovered() {
+					b.Background(p.edge)
+				}
+				b.Children(func() {
+					ui.Text(c, a.themeName()).FontSize(11.5).TextColor(p.text)
+					ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
 				})
+				if b.Clicked() {
+					a.themeMenuOpen = !a.themeMenuOpen
+					a.themeQuery = ""
+				}
 			})
+			if a.themeMenuOpen {
+				a.themeMenu(c, p)
+			}
 		}
 		a.settingsChoice(c, p, "图标栏大小", "左侧与右侧图标栏的按钮大小", []settingsOption{
 			{label: "小", value: 24}, {label: "标准", value: 28}, {label: "大", value: 32},
 		}, &a.activitySize)
 		// The icon theme: the marks of the files of the tree and the tabs.
 		a.settingsRow(c, p, "图标主题", "文件树与标签页的标记", func() {
-			for _, icons := range pluginIconChoices(a) {
-				icons := icons
-				chosen := a.iconThemeFor() == icons.ID
-				b := ui.ButtonBase(c).Height(24).Padding(0, 9).Radius(5).AlignItems(ui.Center).
-					Label("图标主题：" + icons.Name)
-				if chosen {
-					b.Background(p.selected)
-				} else if b.Hovered() {
-					b.Background(p.edge)
-				}
-				b.Children(func() {
-					color := p.muted
-					if chosen {
-						color = p.text
-					}
-					ui.Text(c, icons.Name).FontSize(11.5).TextColor(color)
-				})
-				if b.Clicked() {
-					a.iconID = icons.ID
-				}
+			b := ui.ButtonBase(c).Height(24).Padding(0, 9).Radius(5).Gap(4).
+				AlignItems(ui.Center).Label("图标主题：" + a.iconThemeName())
+			if a.iconThemeMenuOpen {
+				b.Background(p.selected)
+			} else if b.Hovered() {
+				b.Background(p.edge)
+			}
+			b.Children(func() {
+				ui.Text(c, a.iconThemeName()).FontSize(11.5).TextColor(p.text).SingleLine().Ellipsis("…")
+				ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
+			})
+			if b.Clicked() {
+				a.iconThemeMenuOpen = !a.iconThemeMenuOpen
+				a.iconThemeQuery = ""
 			}
 		})
+		if a.iconThemeMenuOpen {
+			a.iconThemeMenu(c, p)
+		}
 		a.settingsRow(c, p, "字体", "编辑器的等宽字体", func() {
 			b := ui.ButtonBase(c).Height(24).Padding(0, 9).Radius(5).Gap(4).
 				AlignItems(ui.Center).Label("字体：" + a.fontName())
@@ -478,28 +487,52 @@ func (a *app) agentsSettings(c *ui.Context, p palette) {
 			FontSize(10.5).TextColor(p.muted)
 		a.settingsSwitch(c, p, "Agent 完成时通知", "窗口不在前面时，用系统通知告诉你这一轮结束了", &a.notifyAgent)
 		ui.Divider(c)
+		if a.agentSettingsTab == "" {
+			a.agentSettingsTab = "configured"
+		}
+		if a.agentRegistryOpen {
+			a.agentSettingsTab = "market"
+		}
+		ui.Row(c).FillWidth().Gap(4).Children(func() {
+			for _, tab := range []struct{ id, label string }{{"configured", "已配置"}, {"market", "ACP Agent 市场"}} {
+				active := a.agentSettingsTab == tab.id
+				b := ui.ButtonBase(c).Grow(1).Height(30).Padding(0, 10).Radius(5).Center().Label(tab.label)
+				if active {
+					b.Background(p.selected)
+				} else if b.Hovered() {
+					b.Background(p.edge)
+				}
+				b.Children(func() { ui.Text(c, tab.label).FontSize(11).FontWeight(600).TextColor(p.text) })
+				if b.Clicked() {
+					a.agentSettingsTab = tab.id
+					a.agentRegistryOpen = tab.id == "market"
+					if tab.id == "market" {
+						a.agentAddOpen = false
+						a.loadRegistry(false)
+					}
+				}
+			}
+		})
+		ui.Divider(c)
+		if a.agentSettingsTab == "market" {
+			if !a.registryLoading && len(a.registry) == 0 && a.registryErr == "" {
+				a.loadRegistry(false)
+			}
+			a.agentRegistryView(c, p)
+			return
+		}
 		if len(a.agents.Items) == 0 {
-			ui.Text(c, "还没有接入 Agent。从下面的 Registry 选一个，或自己填启动命令。").
+			ui.Text(c, "还没有接入 Agent。可手动添加启动命令，或从 ACP Agent 市场安装。").
 				FontSize(11.5).TextColor(p.muted).Padding(4, 2)
 		}
 		for _, agent := range a.agents.Items {
 			agent := agent
-			ui.Row(c).FillWidth().Gap(4).Children(func() {
-				a.agentSettingsRow(c, p, agent)
-			})
+			ui.Row(c).FillWidth().Gap(4).Children(func() { a.agentSettingsRow(c, p, agent) })
 			if a.agentEditName == agent.Name {
 				a.agentEditView(c, p)
 			}
 		}
-		ui.Divider(c)
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
-			if quiet(c, "从 ACP Registry 添加…", false, p) {
-				a.agentRegistryOpen = !a.agentRegistryOpen
-				a.agentAddOpen = false
-				if a.agentRegistryOpen {
-					a.loadRegistry(false)
-				}
-			}
 			if quiet(c, "手动添加…", false, p) {
 				a.agentAddOpen = !a.agentAddOpen
 				a.agentRegistryOpen = false
@@ -508,9 +541,6 @@ func (a *app) agentsSettings(c *ui.Context, p palette) {
 				}
 			}
 		})
-		if a.agentRegistryOpen {
-			a.agentRegistryView(c, p)
-		}
 		if a.agentAddOpen {
 			a.agentAddView(c, p)
 		}

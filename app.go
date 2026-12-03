@@ -282,6 +282,7 @@ type app struct {
 	pluginStoreLoading               bool
 	pluginStoreErr                   string
 	pluginStoreQuery                 string
+	pluginSettingsTab                string
 	lspInstallBusy                   string
 	agentChosen                      string
 	agentSettingsSelected            string
@@ -305,6 +306,16 @@ type app struct {
 	activitySize                     int
 	fontMenuOpen                     bool
 	fontQuery                        string
+	themeMenuOpen                    bool
+	themeQuery                       string
+	themeChoiceSelected              int
+	themeChoiceShown                 string
+	themeChoiceList                  ui.ListState
+	iconThemeMenuOpen                bool
+	iconThemeQuery                   string
+	iconThemeChoiceSelected          int
+	iconThemeChoiceShown             string
+	iconThemeChoiceList              ui.ListState
 	fontFamilies                     []ui.FontFamily
 	minimap                          bool
 	autoSave                         int
@@ -340,8 +351,18 @@ type app struct {
 	debug                            *dapSession
 	debugLog                         []string
 	debugBreaks                      dapBreaks
+	debugBreakpointOptions           map[string]map[int]workspace.DebugBreakpoint
+	debugBreakpointEditorOpen        bool
+	debugBreakpointEdit              workspace.DebugBreakpoint
+	debugWatches                     []string
+	debugExceptionEnabled            map[string]bool
+	debugWatchInput                  string
+	debugEvalInput                   string
+	debugEvalResult                  string
+	debugInlineValues                bool
 	debugConfigIndex                 int
 	debugMenuOpen                    bool
+	debugExceptionMenuOpen           bool
 	debugShare                       float32
 	debugPath                        string
 	debugLine                        int
@@ -363,6 +384,7 @@ type app struct {
 	agentEditValueName               string
 	agentEditCommand                 string
 	agentRegistryOpen                bool
+	agentSettingsTab                 string
 	agentConfig                      []acpConfigOption
 	agentCanLoad                     bool
 	agentCanList                     bool
@@ -440,7 +462,7 @@ type app struct {
 
 func newApp() *app {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &app{projectCtx: ctx, projectCancel: cancel, backend: core.NewLocal(), chats: workspace.Chats{}, notifyAgent: true, pluginStates: workspace.PluginStates{}, pluginStorage: workspace.PluginStorage{}, activitySize: 28, lsps: map[string]*lspSession{}, debugBreaks: dapBreaks{}, debugShare: 62, pendingCaret: map[string]editor.Pos{}, sideWidth: 248, rightShare: 72, logShare: 74, logBranchShare: 20, rightSection: "outline", bottomTab: "terminal", editorShare: 62, splitShare: 50, inlinePreviewShare: 50, stamps: map[string]workspace.Stamp{}, stale: map[string]string{}, commandUses: map[string]int{}, entries: map[string][]workspace.Entry{}, expanded: map[string]bool{}, loading: map[string]bool{}, themeID: "vael-dark", iconID: "badges", fontFamily: "monospace", minimap: true, sidebar: true, section: "files", guides: true, autoClose: true, numbers: true, selected: -1, termSelected: -1, registryStatus: map[string]string{}, registryHas: map[string]bool{}, agentIcons: map[string]*ui.SVG{}, agentImages: map[string]ui.ImageSource{}, agentIconBusy: map[string]bool{}, agentCaretPending: -1, logLocalOpen: true, logRemoteOpen: true, logRemoteClosed: map[string]bool{}, logGraphOn: true, logDetailOn: true}
+	return &app{projectCtx: ctx, projectCancel: cancel, backend: core.NewLocal(), chats: workspace.Chats{}, notifyAgent: true, pluginStates: workspace.PluginStates{}, pluginStorage: workspace.PluginStorage{}, activitySize: 28, lsps: map[string]*lspSession{}, debugBreaks: dapBreaks{}, debugBreakpointOptions: map[string]map[int]workspace.DebugBreakpoint{}, debugExceptionEnabled: map[string]bool{}, debugInlineValues: true, debugShare: 62, pendingCaret: map[string]editor.Pos{}, sideWidth: 248, rightShare: 72, logShare: 74, logBranchShare: 20, rightSection: "outline", bottomTab: "terminal", editorShare: 62, splitShare: 50, inlinePreviewShare: 50, stamps: map[string]workspace.Stamp{}, stale: map[string]string{}, commandUses: map[string]int{}, entries: map[string][]workspace.Entry{}, expanded: map[string]bool{}, loading: map[string]bool{}, themeID: "vael-dark", iconID: "badges", fontFamily: "monospace", minimap: true, sidebar: true, section: "files", guides: true, autoClose: true, numbers: true, selected: -1, termSelected: -1, registryStatus: map[string]string{}, registryHas: map[string]bool{}, agentIcons: map[string]*ui.SVG{}, agentImages: map[string]ui.ImageSource{}, agentIconBusy: map[string]bool{}, agentCaretPending: -1, logLocalOpen: true, logRemoteOpen: true, logRemoteClosed: map[string]bool{}, logGraphOn: true, logDetailOn: true}
 }
 func (a *app) active() *fileTab {
 	if a.split && a.focusPane == 1 {

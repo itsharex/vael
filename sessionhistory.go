@@ -166,7 +166,8 @@ func (a *app) agentImportAgentSelector(c *ui.Context, p palette) {
 		ui.Icon(c, chevronDownIcon).Size(9, 9).TextColor(p.muted)
 	})
 	if b.Clicked() {
-		a.agentImportAgentMenu = !open
+		open = !open
+		a.agentImportAgentMenu = open
 	}
 	ui.Popover(c, b, &open, func() {
 		ui.Column(c).Width(260).Padding(5).Gap(1).Children(func() {
@@ -185,6 +186,7 @@ func (a *app) agentImportAgentSelector(c *ui.Context, p palette) {
 					}
 				})
 				if row.Clicked() {
+					open = false
 					a.agentImportAgentMenu = false
 					a.selectImportAgent(item.Name)
 				}
@@ -275,8 +277,11 @@ func (a *app) agentHistoryRow(c *ui.Context, p palette, session acpSessionInfo) 
 	}
 	b.Children(func() {
 		meta := a.chatMetaOf(session.SessionID, session.Agent)
-		logo := a.agentTabLogo(&chatTab{agent: meta.Agent})
-		ui.Icon(c, logo).Size(13, 13).Shrink(0).TextColor(p.accent)
+		if agent := a.agentByName(meta.Agent); agent != nil {
+			a.drawAgentIcon(c, *agent, 13, p.accent)
+		} else {
+			ui.Icon(c, a.agentTabLogo(&chatTab{agent: meta.Agent})).Size(13, 13).Shrink(0).TextColor(p.accent)
+		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, title).FontSize(11).TextColor(p.text).SingleLine().Ellipsis("…")
 			ui.Text(c, shortSessionID(session.SessionID)+" · "+sessionWhen(session.UpdatedAt)).

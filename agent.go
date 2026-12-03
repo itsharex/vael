@@ -1360,7 +1360,11 @@ func (a *app) cancelAgentPrompt() {
 // agentEmptyView says what the panel does, before anything runs.
 func (a *app) agentEmptyView(c *ui.Context, p palette) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, a.agentLogo()).Size(26, 26).TextColor(p.accent)
+		if agent := a.activeAgent(); agent != nil {
+			a.drawAgentIcon(c, *agent, 26, p.accent)
+		} else {
+			ui.Icon(c, agentIcon).Size(26, 26).TextColor(p.accent)
+		}
 		ui.Text(c, "让 Agent 读取项目、修改代码、运行命令。").FontSize(12).TextColor(p.text)
 	})
 	ui.Text(c, "Agent 通过 ACP（Agent Client Protocol）启动：选一个 Agent，点 ▶ 启动，"+
@@ -1404,8 +1408,14 @@ func (a *app) agentLineView(c *ui.Context, p palette, line *agentLine, index int
 // thought, tools and words. The user's words are on the other side.
 func (a *app) agentSender(c *ui.Context, p palette) {
 	ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, a.agentLogo()).Size(13, 13).TextColor(p.muted)
-		ui.Text(c, "Agent").FontSize(10).FontWeight(650).TextColor(p.muted)
+		name := "Agent"
+		if agent := a.activeAgent(); agent != nil {
+			a.drawAgentIcon(c, *agent, 13, p.muted)
+			name = agent.Name
+		} else {
+			ui.Icon(c, agentIcon).Size(13, 13).TextColor(p.muted)
+		}
+		ui.Text(c, name).FontSize(10).FontWeight(650).TextColor(p.muted)
 	})
 }
 

@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui/editor"
 	"vael/internal/core"
+	"vael/internal/workspace"
 )
 
 // A debug session: the adapter of a project, which speaks DAP, and what the editor
@@ -72,6 +74,12 @@ type dapVariable struct {
 	Reference int    `json:"variablesReference"`
 }
 
+type dapExceptionFilter struct {
+	Filter  string `json:"filter"`
+	Label   string `json:"label"`
+	Default bool   `json:"default"`
+}
+
 // dapSession is a debug session in flight.
 type dapSession struct {
 	app     *app
@@ -88,18 +96,22 @@ type dapSession struct {
 	buffer []byte
 
 	// What the program does.
-	threads     []dapThread
-	frames      []dapFrame
-	stopped     bool
-	reason      string
-	threadID    int
-	frameAt     int
-	variables   []dapVariable
-	scopes      []dapScope
-	scopeShown  int
-	terminated  bool
-	initialized bool
-	configDone  bool
+	threads          []dapThread
+	frames           []dapFrame
+	stopped          bool
+	reason           string
+	threadID         int
+	frameAt          int
+	variables        []dapVariable
+	scopes           []dapScope
+	scopeShown       int
+	watchValues      map[string]string
+	evalResult       string
+	exceptionFilters []dapExceptionFilter
+	exceptionEnabled map[string]bool
+	terminated       bool
+	initialized      bool
+	configDone       bool
 
 	// The requests the adapter makes of the editor, which Vael does not do.
 	started time.Time
@@ -133,7 +145,7 @@ func (a *app) dapStart(config dapConfig) {
 	}
 	a.showBottom = true
 	a.bottomTab = "debug"
-	session := &dapSession{app: a, backend: backend, config: config, name: config.Name, waiting: map[int]func(dapIncoming, error){}, started: time.Now()}
+	session := &dapSession{app: a, backend: backend, config: config, name: config.Name, waiting: map[int]func(dapIncoming, error){}, watchValues: map[string]string{}, exceptionEnabled: map[string]bool{}, started: time.Now()}
 	command := a.dapAdapterCommand(adapter)
 	a.debug = session
 	a.debugLog = nil
@@ -326,11 +338,26 @@ func (s *dapSession) initialize() {
 		"pathFormat": "path", "linesStartAt1": true, "columnsStartAt1": true,
 		"supportsRunInTerminalRequest": false, "supportsStartDebuggingRequest": false,
 		"supportsVariableType": true, "supportsVariablePaging": false,
-	}, func(_ dapIncoming, err error) {
+		"supportsConditionalBreakpoints": true, "supportsHitConditionalBreakpoints": true,
+		"supportsLogPoints": true, "supportsEvaluateForHovers": true,
+	}, func(message dapIncoming, err error) {
 		if err != nil {
 			s.app.debugSay("握手被拒绝：" + err.Error())
 			s.stop()
 			return
+		}
+		var capabilities struct {
+			ExceptionBreakpointFilters []dapExceptionFilter `json:"exceptionBreakpointFilters"`
+		}
+		_ = json.Unmarshal(message.Body, &capabilities)
+		s.exceptionFilters = capabilities.ExceptionBreakpointFilters
+		for _, filter := range s.exceptionFilters {
+			if enabled, ok := s.app.debugExceptionEnabled[filter.Filter]; ok {
+				s.exceptionEnabled[filter.Filter] = enabled
+			} else {
+				s.exceptionEnabled[filter.Filter] = filter.Default
+				s.app.debugExceptionEnabled[filter.Filter] = filter.Default
+			}
 		}
 		body := s.app.dapExpandBody(s.config.Body)
 		if _, ok := body["program"]; !ok && s.config.Program != "" {
@@ -364,10 +391,13 @@ func (s *dapSession) event(message dapIncoming) {
 		s.initialized = true
 		s.app.debugSay("已初始化，发送断点")
 		s.sendBreakpoints(func() {
-			s.send("configurationDone", nil, nil)
-			s.configDone = true
+			s.sendExceptionBreakpoints(func() {
+				s.send("configurationDone", nil, nil)
+				s.configDone = true
+			})
 		})
 	case "stopped":
+		s.clearInlineValues()
 		s.stopped = true
 		s.reason = body.Reason
 		s.threadID = body.ThreadID
@@ -382,6 +412,7 @@ func (s *dapSession) event(message dapIncoming) {
 			})
 		})
 	case "continued":
+		s.clearInlineValues()
 		s.stopped = false
 		s.reason = ""
 		s.app.debugSay("继续运行")
@@ -416,6 +447,9 @@ func (s *dapSession) ended() {
 // close ends the session, and the adapter with it.
 func (s *dapSession) close() {
 	if s.app.debug == s {
+		if tab := s.app.tabOf(s.app.debugPath); tab != nil && tab.state != nil {
+			tab.state.SetInlays(nil)
+		}
 		s.app.debug = nil
 		s.app.debugPath, s.app.debugLine = "", -1
 		s.app.debugMarksAll()
@@ -529,7 +563,94 @@ func (s *dapSession) loadScope() {
 		}
 		_ = json.Unmarshal(message.Body, &body)
 		s.variables = body.Variables
+		s.updateInlineValues()
+		s.refreshWatches()
 	})
+}
+
+// evaluate asks the adapter for the value of an expression in the selected frame.
+func (s *dapSession) evaluate(expression, context string, done func(string)) {
+	if !s.stopped || s.frameAt < 0 || s.frameAt >= len(s.frames) {
+		if done != nil {
+			done("")
+		}
+		return
+	}
+	frame := s.frames[s.frameAt].ID
+	s.send("evaluate", map[string]any{"expression": expression, "frameId": frame, "context": context}, func(message dapIncoming, err error) {
+		if err != nil {
+			if done != nil {
+				done("错误：" + err.Error())
+			}
+			return
+		}
+		var body struct {
+			Result string `json:"result"`
+		}
+		_ = json.Unmarshal(message.Body, &body)
+		if done != nil {
+			done(body.Result)
+		}
+	})
+}
+
+func (s *dapSession) refreshWatches() {
+	if !s.stopped {
+		return
+	}
+	for _, expression := range s.app.debugWatches {
+		expression := expression
+		s.watchValues[expression] = "…"
+		s.evaluate(expression, "watch", func(value string) {
+			if s.watchValues == nil {
+				s.watchValues = map[string]string{}
+			}
+			s.watchValues[expression] = value
+		})
+	}
+}
+
+// updateInlineValues shows the current scope's values at the stopped line.
+func (s *dapSession) updateInlineValues() {
+	a := s.app
+	if !a.debugInlineValues || a.debugPath == "" || a.debugLine < 0 {
+		return
+	}
+	tab := a.tabOf(a.debugPath)
+	if tab == nil || tab.state == nil || tab.state.Buffer == nil {
+		return
+	}
+	text := tab.state.Buffer.String()
+	lines := strings.Split(text, "\n")
+	if a.debugLine >= len(lines) {
+		return
+	}
+	offset := 0
+	for i := 0; i < a.debugLine; i++ {
+		offset += len(lines[i]) + 1
+	}
+	offset += len(lines[a.debugLine])
+	var values []string
+	for _, variable := range s.variables {
+		if variable.Name == "" || variable.Value == "" {
+			continue
+		}
+		values = append(values, variable.Name+" = "+firstLine(variable.Value, 48))
+		if len(values) == 5 {
+			break
+		}
+	}
+	if len(values) == 0 {
+		tab.state.SetInlays(nil)
+		return
+	}
+	tab.state.SetInlays([]editor.Inlay{{Offset: offset, Text: "  " + strings.Join(values, "   "), Trailing: true, Ellipsis: "…"}})
+}
+
+func (s *dapSession) clearInlineValues() {
+	if tab := s.app.tabOf(s.app.debugPath); tab != nil && tab.state != nil {
+		tab.state.SetInlays(nil)
+	}
 }
 
 // sendBreakpoints tells the adapter the breakpoints of every file that has one.
@@ -564,7 +685,21 @@ func (s *dapSession) sendBreakpointsFile(file string, done func()) {
 	lines := s.app.debugBreakLines(file)
 	points := make([]any, 0, len(lines))
 	for _, line := range lines {
-		points = append(points, map[string]any{"line": line + 1})
+		option := s.app.debugBreakpointOptions[file][line]
+		if option.Disabled {
+			continue
+		}
+		point := map[string]any{"line": line + 1}
+		if option.Condition != "" {
+			point["condition"] = option.Condition
+		}
+		if option.HitCondition != "" {
+			point["hitCondition"] = option.HitCondition
+		}
+		if option.LogMessage != "" {
+			point["logMessage"] = option.LogMessage
+		}
+		points = append(points, point)
 	}
 	s.send("setBreakpoints", map[string]any{
 		"source":      map[string]any{"path": file, "name": filepath.Base(file)},
@@ -572,6 +707,23 @@ func (s *dapSession) sendBreakpointsFile(file string, done func()) {
 	}, func(message dapIncoming, err error) {
 		if err != nil {
 			s.app.debugSay(firstLine(file, 60) + " 的断点被拒绝：" + err.Error())
+		}
+		if done != nil {
+			done()
+		}
+	})
+}
+
+func (s *dapSession) sendExceptionBreakpoints(done func()) {
+	filters := make([]string, 0, len(s.exceptionFilters))
+	for _, filter := range s.exceptionFilters {
+		if s.exceptionEnabled[filter.Filter] {
+			filters = append(filters, filter.Filter)
+		}
+	}
+	s.send("setExceptionBreakpoints", map[string]any{"filters": filters}, func(_ dapIncoming, err error) {
+		if err != nil {
+			s.app.debugSay("设置异常断点失败：" + err.Error())
 		}
 		if done != nil {
 			done()
@@ -587,6 +739,7 @@ func (s *dapSession) resume() {
 	if !s.stopped {
 		return
 	}
+	s.clearInlineValues()
 	s.stopped = false
 	s.send("continue", map[string]any{"threadId": s.threadID}, nil)
 }
@@ -604,6 +757,7 @@ func (s *dapSession) step(kind string) {
 	if s.terminated || !s.stopped {
 		return
 	}
+	s.clearInlineValues()
 	s.stopped = false
 	s.send(kind, map[string]any{"threadId": s.threadID}, nil)
 }
@@ -617,6 +771,9 @@ func (a *app) toggleBreakpoint(path string, line int) {
 	if a.debugBreaks == nil {
 		a.debugBreaks = dapBreaks{}
 	}
+	if a.debugBreakpointOptions == nil {
+		a.debugBreakpointOptions = map[string]map[int]workspace.DebugBreakpoint{}
+	}
 	file := a.debugBreaks[path]
 	if file == nil {
 		file = map[int]bool{}
@@ -624,11 +781,17 @@ func (a *app) toggleBreakpoint(path string, line int) {
 	}
 	if file[line] {
 		delete(file, line)
+		delete(a.debugBreakpointOptions[path], line)
 		if len(file) == 0 {
 			delete(a.debugBreaks, path)
+			delete(a.debugBreakpointOptions, path)
 		}
 	} else {
 		file[line] = true
+		if a.debugBreakpointOptions[path] == nil {
+			a.debugBreakpointOptions[path] = map[int]workspace.DebugBreakpoint{}
+		}
+		a.debugBreakpointOptions[path][line] = workspace.DebugBreakpoint{Path: path, Line: line}
 	}
 	if tab := a.tabOf(path); tab != nil && tab.state != nil && tab.state.Buffer.Version() > 0 {
 		a.debugMarks(tab)

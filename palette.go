@@ -110,6 +110,7 @@ func (a *app) commands() []command {
 		{title: "调试：单步跳出", hint: "Shift+F11", run: func() { a.debugStep("stepOut") }},
 		{title: "调试：停止", hint: "Shift+F5，结束程序与适配器", run: a.debugStop},
 		{title: "调试：切换断点", hint: "F9，当前行", run: a.debugToggleHere},
+		{title: "调试：计算所选表达式", hint: "在暂停的帧中计算编辑器选区", run: a.debugEvaluateSelection},
 		{title: "调试：面板", hint: "调用栈、变量与输出", run: func() { a.showBottom = true; a.bottomTab = "debug" }},
 		{title: "调试：生成 launch.json…", hint: "把调试器给的默认配置写进 .vscode/launch.json", run: a.dapWriteLaunchJSON},
 		{title: "调试：安装调试工具…", hint: "按调试器说明安装 dlv 等工具", run: func() {

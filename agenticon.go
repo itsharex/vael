@@ -55,6 +55,15 @@ func (a *app) drawAgentIcon(c *ui.Context, entry workspace.Agent, size float32, 
 	}
 }
 
+func (a *app) activeAgent() *workspace.Agent {
+	if tab := a.chatActive(); tab != nil && tab.agent != "" {
+		if agent := a.agentByName(tab.agent); agent != nil {
+			return agent
+		}
+	}
+	return a.agents.Chosen(a.agentChosen)
+}
+
 func (a *app) chooseAgentImage(name string) {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "选择 Agent 图片", Directory: false})

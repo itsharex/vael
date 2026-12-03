@@ -333,3 +333,148 @@ func (a *app) themeSwatch(c *ui.Context, p palette, theme uiTheme) {
 		a.setTheme(theme.ID)
 	}
 }
+
+func (a *app) themeName() string {
+	for _, theme := range append(append([]uiTheme(nil), uiThemes...), a.pluginThemes...) {
+		if theme.ID == a.themeID {
+			return theme.Name
+		}
+	}
+	return "默认"
+}
+
+func (a *app) themeMenu(c *ui.Context, p palette) {
+	ui.Modal(c, &a.themeMenuOpen, func() {
+		ui.Column(c).Width(600).Padding(8).Gap(6).Border(1, p.edge).Children(func() {
+			input := ui.TextInput(c, &a.themeQuery).FillWidth().Height(36).Padding(5, 9).
+				Placeholder("选择主题…").Label("选择主题").AutoFocus()
+			if a.themeQuery != a.themeChoiceShown {
+				a.themeChoiceShown = a.themeQuery
+				a.themeChoiceSelected = 0
+				a.themeChoiceList = ui.ListState{}
+			}
+			ui.Box(c).FillWidth().Height(1).Background(p.edge)
+			query := strings.ToLower(strings.TrimSpace(a.themeQuery))
+			var matches []uiTheme
+			for _, theme := range append(append([]uiTheme(nil), uiThemes...), a.pluginThemes...) {
+				if query == "" || strings.Contains(strings.ToLower(theme.Name), query) {
+					matches = append(matches, theme)
+				}
+			}
+			if len(matches) == 0 {
+				ui.Text(c, "没有匹配的主题").FontSize(12).TextColor(p.muted).Padding(8, 6)
+			} else {
+				state := &a.themeChoiceList
+				state.Selected = &a.themeChoiceSelected
+				state.Key = func(i int) any { return matches[i].ID }
+				state.Label = func(i int) string { return matches[i].Name }
+				list := ui.List(c, state, len(matches), func(i int) { a.themeMenuOption(c, p, matches[i]) }).MaxHeight(360)
+				if list.Submitted() || input.Submitted() {
+					if a.themeChoiceSelected >= 0 && a.themeChoiceSelected < len(matches) {
+						a.setTheme(matches[a.themeChoiceSelected].ID)
+						a.themeMenuOpen = false
+					}
+				}
+			}
+			ui.Box(c).FillWidth().Height(1).Background(p.edge)
+			ui.Text(c, "↑↓ 选择 · Enter 应用 · Esc 关闭").FontSize(10).TextColor(p.muted).Padding(4, 4)
+		})
+	})
+}
+
+func (a *app) themeMenuOption(c *ui.Context, p palette, theme uiTheme) {
+	chosen := a.themeID == theme.ID
+	b := ui.ButtonBase(c).FillWidth().Height(32).Padding(0, 8).Gap(8).Radius(5).
+		AlignItems(ui.Center).Label("主题：" + theme.Name)
+	if chosen {
+		b.Background(p.selected)
+	} else if b.Hovered() {
+		b.Background(p.edge)
+	}
+	b.Children(func() {
+		ui.Box(c).Size(12, 12).Radius(6).Background(theme.Palette.card).Border(2, theme.Palette.accent)
+		ui.Text(c, theme.Name).FontSize(12).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+		if chosen {
+			ui.Icon(c, checkIcon).Size(12, 12).TextColor(p.accent)
+		}
+	})
+	if b.Clicked() {
+		a.themeChoiceSelected = -1
+		for i, item := range append(append([]uiTheme(nil), uiThemes...), a.pluginThemes...) {
+			if item.ID == theme.ID {
+				a.themeChoiceSelected = i
+				break
+			}
+		}
+		a.setTheme(theme.ID)
+		a.themeMenuOpen = false
+	}
+}
+
+func (a *app) iconThemeName() string {
+	for _, theme := range pluginIconChoices(a) {
+		if theme.ID == a.iconThemeFor() {
+			return theme.Name
+		}
+	}
+	return "默认"
+}
+
+func (a *app) iconThemeMenu(c *ui.Context, p palette) {
+	ui.Modal(c, &a.iconThemeMenuOpen, func() {
+		ui.Column(c).Width(600).Padding(8).Gap(6).Border(1, p.edge).Children(func() {
+			input := ui.TextInput(c, &a.iconThemeQuery).FillWidth().Height(36).Padding(5, 9).
+				Placeholder("选择图标主题…").Label("选择图标主题").AutoFocus()
+			if a.iconThemeQuery != a.iconThemeChoiceShown {
+				a.iconThemeChoiceShown = a.iconThemeQuery
+				a.iconThemeChoiceSelected = 0
+				a.iconThemeChoiceList = ui.ListState{}
+			}
+			ui.Box(c).FillWidth().Height(1).Background(p.edge)
+			query := strings.ToLower(strings.TrimSpace(a.iconThemeQuery))
+			var matches []struct{ ID, Name string }
+			for _, theme := range pluginIconChoices(a) {
+				if query == "" || strings.Contains(strings.ToLower(theme.Name), query) {
+					matches = append(matches, theme)
+				}
+			}
+			if len(matches) == 0 {
+				ui.Text(c, "没有匹配的图标主题").FontSize(12).TextColor(p.muted).Padding(8, 6)
+			} else {
+				state := &a.iconThemeChoiceList
+				state.Selected = &a.iconThemeChoiceSelected
+				state.Key = func(i int) any { return matches[i].ID }
+				state.Label = func(i int) string { return matches[i].Name }
+				list := ui.List(c, state, len(matches), func(i int) {
+					theme := matches[i]
+					chosen := a.iconThemeFor() == theme.ID
+					b := ui.ButtonBase(c).FillWidth().Height(36).Padding(0, 8).Radius(5).
+						AlignItems(ui.Center).Label("图标主题：" + theme.Name)
+					if chosen {
+						b.Background(p.selected)
+					} else if b.Hovered() {
+						b.Background(p.edge)
+					}
+					b.Children(func() {
+						ui.Text(c, theme.Name).FontSize(12.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…")
+						if chosen {
+							ui.Icon(c, checkIcon).Size(12, 12).TextColor(p.accent)
+						}
+					})
+					if b.Clicked() {
+						a.iconID = theme.ID
+						a.iconThemeMenuOpen = false
+					}
+				}).MaxHeight(320)
+				if list.Submitted() || input.Submitted() {
+					if a.iconThemeChoiceSelected >= 0 && a.iconThemeChoiceSelected < len(matches) {
+						a.iconID = matches[a.iconThemeChoiceSelected].ID
+						a.iconThemeMenuOpen = false
+					}
+				}
+			}
+			ui.Box(c).FillWidth().Height(1).Background(p.edge)
+			ui.Text(c, "↑↓ 选择 · Enter 应用 · Esc 关闭").FontSize(10).TextColor(p.muted).Padding(4, 4)
+		})
+	})
+}

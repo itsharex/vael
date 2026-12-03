@@ -144,15 +144,15 @@ func (a *app) activityView(c *ui.Context, p palette) {
 			a.lspMenuOpen = !a.lspMenuOpen
 		}
 		ui.Popover(c, lsp, &a.lspMenuOpen, func() { a.lspMenu(c, p) })
-		if iconButton(c, gearIcon, "设置", false, p) {
-			a.settingsOpen = true
-		}
 		themeTip, themeIcon := "切换到深色", moonIcon
 		if a.dark {
 			themeTip, themeIcon = "切换到浅色", sunIcon
 		}
 		if iconButton(c, themeIcon, themeTip, false, p) {
 			a.toggleDark()
+		}
+		if iconButton(c, gearIcon, "设置", a.settingsOpen, p) {
+			a.settingsOpen = !a.settingsOpen
 		}
 	})
 }

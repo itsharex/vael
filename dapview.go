@@ -2,10 +2,13 @@ package main
 
 import (
 	"path/filepath"
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"vael/internal/workspace"
 )
 
 // The editor's half of debugging in the window: the breakpoints of a file in its
@@ -21,7 +24,11 @@ func (a *app) debugMarks(tab *fileTab) {
 	p := a.colors()
 	var marks []editor.GutterMark
 	for line := range a.debugBreaks[tab.path] {
-		marks = append(marks, editor.GutterMark{Line: line, Color: p.danger})
+		color := p.danger
+		if a.debugBreakpointOptions[tab.path][line].Disabled {
+			color = p.muted
+		}
+		marks = append(marks, editor.GutterMark{Line: line, Color: color})
 	}
 	tab.state.GutterMarks = marks
 	var backgrounds []editor.LineBackground
@@ -191,6 +198,9 @@ func (a *app) debugView(c *ui.Context, p palette) {
 		ui.Divider(c)
 		a.debugLogView(c, p)
 	})
+	if a.debugBreakpointEditorOpen {
+		a.debugBreakpointEditor(c, p)
+	}
 }
 
 // debugToolbar is the row of the session's buttons, and what it does.
@@ -228,6 +238,35 @@ func (a *app) debugToolbar(c *ui.Context, p palette, session *dapSession, config
 				}
 			})
 		})
+		if session != nil && len(session.exceptionFilters) > 0 {
+			exceptions := ui.ButtonBase(c).Height(24).Padding(0, 8).Radius(5).Label("异常")
+			if a.debugExceptionMenuOpen {
+				exceptions.Background(p.selected)
+			} else if exceptions.Hovered() {
+				exceptions.Background(p.edge)
+			}
+			exceptions.Children(func() { ui.Text(c, "异常断点").FontSize(10.5).TextColor(p.text) })
+			if exceptions.Clicked() {
+				a.debugExceptionMenuOpen = !a.debugExceptionMenuOpen
+			}
+			ui.Popover(c, exceptions, &a.debugExceptionMenuOpen, func() {
+				ui.Column(c).Width(240).Padding(6).Gap(2).Children(func() {
+					for _, filter := range session.exceptionFilters {
+						filter := filter
+						label := filter.Label
+						if label == "" {
+							label = filter.Filter
+						}
+						enabled := session.exceptionEnabled[filter.Filter]
+						if quiet(c, label, enabled, p) {
+							session.exceptionEnabled[filter.Filter] = !enabled
+							a.debugExceptionEnabled[filter.Filter] = !enabled
+							session.sendExceptionBreakpoints(nil)
+						}
+					}
+				})
+			})
+		}
 		ui.Box(c).Grow(1)
 		if session == nil || session.terminated {
 			if iconButton(c, playIcon, "开始调试 (F5)", false, p) {
@@ -272,6 +311,8 @@ func (a *app) debugToolbar(c *ui.Context, p palette, session *dapSession, config
 // debugIdle is the panel of no session: the configurations, and what starts one.
 func (a *app) debugIdle(c *ui.Context, p palette, configs []dapConfig) {
 	ui.Column(c).FillWidth().Padding(12).Gap(6).Children(func() {
+		a.debugBreakpointsView(c, p)
+		ui.Divider(c)
 		ui.Text(c, "没有调试会话").FontSize(12).TextColor(p.text)
 		ui.Text(c, "在行号上单击可加断点，F5 启动当前配置。").
 			FontSize(10.5).TextColor(p.muted)
@@ -302,8 +343,16 @@ func (a *app) debugIdle(c *ui.Context, p palette, configs []dapConfig) {
 
 // debugFrames is the threads of the program, and the frames of the one that
 // stopped.
+type debugBreakpointLocation struct {
+	path string
+	line int
+}
+
 func (a *app) debugFrames(c *ui.Context, p palette, session *dapSession) {
 	ui.Column(c).FillWidth().FillHeight().Children(func() {
+		a.debugBreakpointsView(c, p)
+		ui.Divider(c)
+		ui.Text(c, "调用堆栈").FontSize(10).FontWeight(600).TextColor(p.muted).Padding(6, 8)
 		if len(session.frames) == 0 {
 			ui.Text(c, "程序运行中").FontSize(11).TextColor(p.muted).Padding(10, 8)
 			return
@@ -342,6 +391,109 @@ func (a *app) debugFrames(c *ui.Context, p palette, session *dapSession) {
 	})
 }
 
+func (a *app) debugBreakpointsView(c *ui.Context, p palette) {
+	var points []debugBreakpointLocation
+	for path, lines := range a.debugBreaks {
+		for line := range lines {
+			points = append(points, debugBreakpointLocation{path, line})
+		}
+	}
+	sort.Slice(points, func(i, j int) bool {
+		if points[i].path != points[j].path {
+			return points[i].path < points[j].path
+		}
+		return points[i].line < points[j].line
+	})
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		ui.Row(c).FillWidth().Height(28).Padding(0, 8).AlignItems(ui.Center).Children(func() {
+			ui.Textf(c, "断点 (%d)", len(points)).FontSize(10).FontWeight(600).TextColor(p.muted)
+		})
+		if len(points) > 0 {
+			ui.Scroll(c).FillWidth().MaxHeight(132).Children(func() { a.debugBreakpointRows(c, p, points) })
+		} else {
+			ui.Text(c, "没有断点").FontSize(10).TextColor(p.muted).Padding(4, 8)
+		}
+	})
+}
+
+func (a *app) debugBreakpointRows(c *ui.Context, p palette, points []debugBreakpointLocation) {
+	for _, point := range points {
+		point := point
+		option := a.debugBreakpointOptions[point.path][point.line]
+		row := ui.Row(c).FillWidth().Height(26).Padding(4, 6).Gap(5).AlignItems(ui.Center)
+		row.Children(func() {
+			if quiet(c, map[bool]string{true: "启用", false: "禁用"}[option.Disabled], false, p) {
+				option.Disabled = !option.Disabled
+				if a.debugBreakpointOptions[point.path] == nil {
+					a.debugBreakpointOptions[point.path] = map[int]workspace.DebugBreakpoint{}
+				}
+				a.debugBreakpointOptions[point.path][point.line] = option
+				a.debugBreakpointsChanged(point.path)
+			}
+			loc := filepath.Base(point.path) + ":" + strconv.Itoa(point.line+1)
+			gotoLine := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(22).Padding(0, 4).
+				Radius(4).AlignItems(ui.Center).Label("转到断点：" + loc)
+			if gotoLine.Hovered() {
+				gotoLine.Background(p.edge)
+			}
+			gotoLine.Children(func() { ui.Text(c, loc).FontSize(10.5).TextColor(p.text).Grow(1).SingleLine().Ellipsis("…") })
+			if gotoLine.Clicked() {
+				a.openFile(point.path)
+				if tab := a.tabOf(point.path); tab != nil && tab.state != nil {
+					tab.state.GoTo(editor.Pos{Line: point.line, Col: 0})
+				}
+			}
+			if option.Condition != "" || option.HitCondition != "" || option.LogMessage != "" {
+				ui.Text(c, "条件").FontSize(9).TextColor(p.accent)
+			}
+			if quiet(c, "编辑", false, p) {
+				a.debugBreakpointEdit = option
+				a.debugBreakpointEditorOpen = true
+			}
+			if iconButton(c, xCircleIcon, "移除断点", false, p) {
+				a.toggleBreakpoint(point.path, point.line)
+			}
+		})
+		_ = row
+	}
+}
+
+func (a *app) debugBreakpointEditor(c *ui.Context, p palette) {
+	ui.Modal(c, &a.debugBreakpointEditorOpen, func() {
+		ui.Column(c).Width(440).Padding(16).Gap(8).Children(func() {
+			ui.Text(c, "断点选项").FontSize(14).FontWeight(650).TextColor(p.text)
+			ui.Text(c, filepath.Base(a.debugBreakpointEdit.Path)+":"+strconv.Itoa(a.debugBreakpointEdit.Line+1)).FontSize(10.5).TextColor(p.muted)
+			ui.TextInput(c, &a.debugBreakpointEdit.Condition).FillWidth().Placeholder("条件表达式（可选）").Label("条件断点")
+			ui.TextInput(c, &a.debugBreakpointEdit.HitCondition).FillWidth().Placeholder("命中次数，例如 3 或 %2").Label("命中次数")
+			ui.TextInput(c, &a.debugBreakpointEdit.LogMessage).FillWidth().Placeholder("日志消息；填写后作为日志断点").Label("日志断点")
+			ui.Row(c).FillWidth().Gap(6).Children(func() {
+				ui.Box(c).Grow(1)
+				if quiet(c, "取消", false, p) {
+					a.debugBreakpointEditorOpen = false
+				}
+				if ui.PrimaryButton(c, "保存").Clicked() {
+					point := a.debugBreakpointEdit
+					if a.debugBreakpointOptions[point.Path] == nil {
+						a.debugBreakpointOptions[point.Path] = map[int]workspace.DebugBreakpoint{}
+					}
+					a.debugBreakpointOptions[point.Path][point.Line] = point
+					a.debugBreakpointEditorOpen = false
+					a.debugBreakpointsChanged(point.Path)
+				}
+			})
+		})
+	})
+}
+
+func (a *app) debugBreakpointsChanged(path string) {
+	if tab := a.tabOf(path); tab != nil && tab.state != nil {
+		a.debugMarks(tab)
+	}
+	if a.debug != nil && a.debug.initialized {
+		a.debug.sendBreakpointsFile(path, nil)
+	}
+}
+
 // debugMark is the dot of the frame the session is at.
 func (a *app) debugMark(c *ui.Context, p palette, current bool) {
 	if current {
@@ -355,36 +507,141 @@ func (a *app) debugMark(c *ui.Context, p palette, current bool) {
 // scope shown.
 func (a *app) debugVariables(c *ui.Context, p palette, session *dapSession) {
 	ui.Column(c).FillWidth().FillHeight().Children(func() {
-		if len(session.scopes) == 0 {
-			ui.Text(c, "没有变量").FontSize(11).TextColor(p.muted).Padding(10, 8)
-			return
-		}
-		ui.Row(c).FillWidth().Height(28).Padding(0, 6).Gap(2).AlignItems(ui.Center).Children(func() {
-			for i, scope := range session.scopes {
-				i, scope := i, scope
-				if quiet(c, scope.Name, i == session.scopeShown, p) {
-					session.scopeShown = i
-					session.loadScope()
+		ui.Row(c).FillWidth().Height(26).Padding(0, 6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "变量").FontSize(10).FontWeight(600).TextColor(p.muted).Grow(1)
+			if quiet(c, "行内值", a.debugInlineValues, p) {
+				a.debugInlineValues = !a.debugInlineValues
+				if a.debugInlineValues {
+					session.updateInlineValues()
+				} else if tab := a.tabOf(a.debugPath); tab != nil && tab.state != nil {
+					tab.state.SetInlays(nil)
 				}
 			}
 		})
 		ui.Divider(c)
-		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(0, 4).Children(func() {
+		if len(session.scopes) > 0 {
+			ui.Row(c).FillWidth().Height(28).Padding(0, 6).Gap(2).AlignItems(ui.Center).Children(func() {
+				for i, scope := range session.scopes {
+					i, scope := i, scope
+					if quiet(c, scope.Name, i == session.scopeShown, p) {
+						session.scopeShown = i
+						session.loadScope()
+					}
+				}
+			})
+			ui.Divider(c)
+		}
+		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 4).Gap(2).Children(func() {
 				for _, variable := range session.variables {
 					ui.Row(c).FillWidth().Height(24).Padding(8, 8).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, variable.Name).FontSize(11.5).TextColor(p.text).
-							Shrink(0).SingleLine().Ellipsis("…")
-						ui.Text(c, variable.Value).FontSize(11).TextColor(p.muted).Grow(1).
-							MinWidth(0).SingleLine().Ellipsis("…")
+						ui.Text(c, variable.Name).FontSize(11.5).TextColor(p.text).Shrink(0).SingleLine().Ellipsis("…")
+						ui.Text(c, variable.Value).FontSize(11).TextColor(p.muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 						if variable.Type != "" {
 							ui.Text(c, variable.Type).FontSize(9.5).TextColor(p.muted).SingleLine()
 						}
 					})
 				}
+				if len(session.variables) == 0 && len(session.scopes) > 0 {
+					ui.Text(c, "没有变量").FontSize(11).TextColor(p.muted).Padding(8, 6)
+				}
+				if len(a.debugWatches) > 0 {
+					ui.Divider(c)
+					ui.Text(c, "监视").FontSize(10).FontWeight(600).TextColor(p.muted).Padding(6, 4)
+					for _, expression := range a.debugWatches {
+						expression := expression
+						ui.Row(c).FillWidth().Height(24).Padding(6, 4).Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, expression).FontSize(10.5).TextColor(p.text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							ui.Text(c, session.watchValues[expression]).FontSize(10.5).TextColor(p.muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							if iconButton(c, xCircleIcon, "移除监视表达式", false, p) {
+								a.removeDebugWatch(expression)
+							}
+						})
+					}
+				}
 			})
 		})
+		ui.Row(c).FillWidth().Padding(6, 4).Gap(4).Children(func() {
+			input := ui.TextInput(c, &a.debugWatchInput).FillWidth().Height(24).Padding(2, 6).
+				Placeholder("添加监视表达式…").Label("监视表达式")
+			if input.Submitted() {
+				a.addDebugWatch(a.debugWatchInput)
+			}
+			if quiet(c, "监视", false, p) {
+				a.addDebugWatch(a.debugWatchInput)
+			}
+		})
+		ui.Row(c).FillWidth().Padding(6, 0, 6, 4).Gap(4).Children(func() {
+			input := ui.TextInput(c, &a.debugEvalInput).FillWidth().Height(24).Padding(2, 6).
+				Placeholder("求值表达式…").Label("求值表达式")
+			if input.Submitted() {
+				a.runDebugEval(session)
+			}
+			if quiet(c, "求值", false, p) {
+				a.runDebugEval(session)
+			}
+		})
+		if session.evalResult != "" {
+			ui.Text(c, session.evalResult).FontSize(10.5).TextColor(p.muted).Padding(6, 0, 6, 5).SingleLine().Ellipsis("…")
+		}
 	})
+}
+
+func (a *app) addDebugWatch(expression string) {
+	expression = strings.TrimSpace(expression)
+	if expression == "" {
+		return
+	}
+	for _, existing := range a.debugWatches {
+		if existing == expression {
+			a.debugWatchInput = ""
+			return
+		}
+	}
+	a.debugWatches = append(a.debugWatches, expression)
+	a.debugWatchInput = ""
+	if a.debug != nil {
+		a.debug.refreshWatches()
+	}
+}
+
+func (a *app) removeDebugWatch(expression string) {
+	for i, existing := range a.debugWatches {
+		if existing == expression {
+			a.debugWatches = append(a.debugWatches[:i], a.debugWatches[i+1:]...)
+			break
+		}
+	}
+	if a.debug != nil {
+		delete(a.debug.watchValues, expression)
+	}
+}
+
+func (a *app) runDebugEval(session *dapSession) {
+	expression := strings.TrimSpace(a.debugEvalInput)
+	if expression == "" || session == nil {
+		return
+	}
+	a.debugEvalInput = ""
+	session.evaluate(expression, "repl", func(value string) { session.evalResult = expression + " = " + value })
+}
+
+func (a *app) debugEvaluateSelection() {
+	tab := a.active()
+	if a.debug == nil || !a.debug.stopped {
+		a.message = "请先暂停调试会话"
+		return
+	}
+	if tab == nil || tab.state == nil {
+		return
+	}
+	expression := strings.TrimSpace(tab.state.SelectedText())
+	if expression == "" {
+		a.message = "请先选择要计算的表达式"
+		return
+	}
+	a.showBottom, a.bottomTab = true, "debug"
+	a.debug.evaluate(expression, "repl", func(value string) { a.debug.evalResult = expression + " = " + value })
 }
 
 // debugLogView is what the session said, the last lines of it.
@@ -393,13 +650,15 @@ func (a *app) debugLogView(c *ui.Context, p palette) {
 		return
 	}
 	lines := a.debugLog
-	if len(lines) > 4 {
-		lines = lines[len(lines)-4:]
+	if len(lines) > 100 {
+		lines = lines[len(lines)-100:]
 	}
-	ui.Column(c).FillWidth().Padding(6, 8).Gap(1).Children(func() {
-		for _, line := range lines {
-			ui.Text(c, line).FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
-		}
+	ui.Scroll(c).FillWidth().MaxHeight(100).Children(func() {
+		ui.Column(c).FillWidth().Padding(6, 8).Gap(1).Children(func() {
+			for _, line := range lines {
+				ui.Text(c, line).FontSize(10).TextColor(p.muted).SingleLine().Ellipsis("…")
+			}
+		})
 	})
 }
 
