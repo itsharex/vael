@@ -60,6 +60,7 @@ const (
 	FeatureReadBytes     = "readbytes"      // a file's bytes, for previews of images and binary files
 	FeatureWriteBytes    = "writebytes"     // binary files written by the editor in the target environment
 	FeatureSearchOptions = "search.options" // regex and whole-word search and replacement
+	FeatureForward       = "forward"        // TCP ports of the environment, carried to the editor
 )
 
 // RequiredFeatures are what the editor needs of a core.

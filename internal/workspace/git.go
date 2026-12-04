@@ -29,6 +29,49 @@ type Repository struct {
 	Changes      []Change
 }
 
+type Worktree struct {
+	Path, Head, Branch string
+	Detached           bool
+	Bare               bool
+}
+
+func ParseWorktrees(raw string) []Worktree {
+	var worktrees []Worktree
+	for _, block := range strings.Split(strings.TrimSpace(raw), "\n\n") {
+		if strings.TrimSpace(block) == "" {
+			continue
+		}
+		var item Worktree
+		for _, line := range strings.Split(block, "\n") {
+			if line == "detached" {
+				item.Detached = true
+				continue
+			}
+			if line == "bare" {
+				item.Bare = true
+				continue
+			}
+			key, value, ok := strings.Cut(line, " ")
+			if !ok {
+				continue
+			}
+			value = strings.TrimSpace(value)
+			switch key {
+			case "worktree":
+				item.Path = value
+			case "HEAD":
+				item.Head = value
+			case "branch":
+				item.Branch = strings.TrimPrefix(value, "refs/heads/")
+			}
+		}
+		if item.Path != "" {
+			worktrees = append(worktrees, item)
+		}
+	}
+	return worktrees
+}
+
 // Clone clones url into the folder name of parent, and returns the path of
 // the clone. Cloning may take a while, so its timeout is longer than the
 // other Git commands'.

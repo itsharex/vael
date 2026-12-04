@@ -116,6 +116,10 @@ func (a *app) environmentMenu(c *ui.Context, p palette) {
 			a.envMenuOpen = false
 			a.showConnectionPrompt()
 		})
+		a.environmentMenuItem(c, p, dockerIcon, "打开 Dev Container…", func() {
+			a.envMenuOpen = false
+			a.chooseDevcontainer()
+		})
 		a.environmentMenuItem(c, p, gearIcon, "管理工作环境…", func() {
 			a.envMenuOpen = false
 			a.settingsOpen = true

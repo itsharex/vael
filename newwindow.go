@@ -79,6 +79,8 @@ const cliUsage = `用法：vael [选项] [目录或文件…]
 选项：
   --cwd DIR                 设置工作目录，所有相对路径以此为基准
   --new-window              在新窗口打开
+  --mcp-stdio               通过标准输入/输出启动只读 MCP 服务
+  --project DIR             MCP 服务使用的项目目录
   --new-file PATH           创建并打开空文件
   --goto FILE:LINE[:COLUMN] 打开文件并定位到行或列
   --help, -h                显示帮助
@@ -97,6 +99,7 @@ type launchOptions struct {
 	explicit  bool
 	help      bool
 	version   bool
+	mcpStdio  bool
 }
 
 func parseLaunchOptions(args []string, currentDir string) (launchOptions, error) {
@@ -116,6 +119,18 @@ func parseLaunchOptions(args []string, currentDir string) (launchOptions, error)
 			break
 		}
 		switch {
+		case arg == "--mcp-stdio":
+			options.mcpStdio, options.explicit = true, true
+		case arg == "--project":
+			if i+1 >= len(args) {
+				return options, fmt.Errorf("--project 需要目录参数")
+			}
+			i++
+			options.root = args[i]
+			options.explicit = true
+		case strings.HasPrefix(arg, "--project="):
+			options.root = strings.TrimPrefix(arg, "--project=")
+			options.explicit = true
 		case arg == newWindowFlag:
 			options.another, options.explicit = true, true
 		case arg == "--help" || arg == "-h":

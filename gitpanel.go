@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -39,6 +40,7 @@ func gitChangeStatus(change workspace.Change, staged bool) (code, description st
 
 func (a *app) gitChangesView(c *ui.Context, p palette) {
 	ui.Column(c).Fill().MinHeight(0).Gap(6).Children(func() {
+		a.gitOperationView(c, p)
 		input := ui.TextInput(c, &a.commit).FillWidth().Height(32).Shrink(0).Padding(3, 8).Radius(5).
 			Placeholder("提交信息…")
 		if ui.PrimaryButton(c, "提交已暂存的更改").FillWidth().Height(30).Shrink(0).Radius(5).
@@ -79,6 +81,37 @@ func (a *app) gitChangesView(c *ui.Context, p palette) {
 					})
 				}
 			})
+		})
+	})
+}
+
+func (a *app) gitOperationView(c *ui.Context, p palette) {
+	if a.gitOperation == "" {
+		return
+	}
+	label := map[string]string{"merge": "正在合并", "rebase": "正在变基", "cherry-pick": "正在 Cherry-pick", "revert": "正在 Revert"}[a.gitOperation]
+	ui.Column(c).FillWidth().Padding(7).Gap(5).Background(p.card).Radius(6).Children(func() {
+		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, alertIcon).Size(13, 13).TextColor(p.warn)
+			ui.Text(c, label).FontSize(11.5).FontWeight(650).TextColor(p.text).Grow(1)
+			if conflicts := len(a.conflictedChanges()); conflicts > 0 {
+				ui.Text(c, fmt.Sprintf("%d 个冲突文件", conflicts)).FontSize(10).TextColor(p.warn)
+			}
+		})
+		ui.Row(c).FillWidth().Gap(4).Children(func() {
+			if a.gitOperation == "merge" || a.gitOperation == "rebase" || a.gitOperation == "cherry-pick" || a.gitOperation == "revert" {
+				if quiet(c, "继续", a.gitBusy, p) {
+					a.runGitOperation(a.gitOperation, "--continue")
+				}
+			}
+			if a.gitOperation == "rebase" || a.gitOperation == "cherry-pick" {
+				if quiet(c, "跳过当前提交", a.gitBusy, p) {
+					a.runGitOperation(a.gitOperation, "--skip")
+				}
+			}
+			if quiet(c, "中止", a.gitBusy, p) {
+				a.runGitOperation(a.gitOperation, "--abort")
+			}
 		})
 	})
 }

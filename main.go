@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"vael/internal/core"
+	"vael/internal/mcpserver"
 	"vael/internal/workspace"
 )
 
@@ -32,6 +33,19 @@ func main() {
 	}
 	if launch.version {
 		fmt.Printf("Vael %s\n", core.Version)
+		return
+	}
+	if launch.mcpStdio {
+		root := launch.root
+		if root == "" {
+			root = launch.cwd
+		} else if !filepath.IsAbs(root) {
+			root = filepath.Join(launch.cwd, root)
+		}
+		if err := mcpserver.Serve(os.Stdin, os.Stdout, root); err != nil {
+			fmt.Fprintln(os.Stderr, "vael MCP:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	sessionPath, pathErr := workspace.SessionPath()
@@ -55,6 +69,12 @@ func main() {
 		if pathErr == nil {
 			a.pluginStore.URL = defaultPluginStoreURL
 			a.agentsPath = filepath.Join(filepath.Dir(sessionPath), "agents.json")
+			a.runConfigurationsPath = filepath.Join(filepath.Dir(sessionPath), "run-configurations.json")
+			if saved, err := workspace.LoadRunConfigurations(a.runConfigurationsPath); err == nil {
+				a.runConfigurations = saved
+			} else if !os.IsNotExist(err) {
+				log.Printf("读取运行配置失败: %v", err)
+			}
 			a.loadAgents()
 			a.chatsPath = filepath.Join(filepath.Dir(sessionPath), "chats.json")
 			if saved, err := workspace.LoadChats(a.chatsPath); err == nil {
@@ -208,6 +228,7 @@ func (a *app) menus() {
 			item("查找引用…", "Shift+F12", a.findReferences),
 			item("重命名符号…", "F2", a.renameSymbol),
 			item("格式化文件", "CmdOrCtrl+Shift+I", a.lspFormat),
+			item("运行当前 HTTP 请求", "", a.runHTTPAtCursor),
 			mygo.Separator(),
 			item("复制所选行的链接", "", a.copyLink),
 		}},
@@ -306,9 +327,26 @@ func (a *app) menus() {
 			mygo.Separator(),
 			item("与分支比较…", "", a.showCompare),
 			item("查看日志", "CmdOrCtrl+Shift+G", a.showLog),
+			item("管理 Worktree…", "", a.showWorktrees),
+			item("管理暂存…", "", a.showGitStashes),
+			item("注释当前文件（Git Blame）", "", a.showGitBlame),
 			mygo.Separator(),
+			item("获取所有远程更新", "", func() { a.gitRemote("fetch", "--all", "--prune") }),
 			item("更新项目（拉取）", "", func() { a.gitRemote("pull", "--ff-only") }),
 			item("推送", "", func() { a.gitRemote("push") }),
+			mygo.Separator(),
+			{Label: "正在进行的操作", Submenu: []*mygo.MenuItem{
+				item("合并：完成提交", "", func() { a.runGitOperation("merge", "--continue") }),
+				item("合并：中止", "", func() { a.runGitOperation("merge", "--abort") }),
+				item("变基：继续", "", func() { a.runGitOperation("rebase", "--continue") }),
+				item("变基：跳过当前提交", "", func() { a.runGitOperation("rebase", "--skip") }),
+				item("变基：中止", "", func() { a.runGitOperation("rebase", "--abort") }),
+				item("Cherry-pick：继续", "", func() { a.runGitOperation("cherry-pick", "--continue") }),
+				item("Cherry-pick：跳过", "", func() { a.runGitOperation("cherry-pick", "--skip") }),
+				item("Cherry-pick：中止", "", func() { a.runGitOperation("cherry-pick", "--abort") }),
+				item("Revert：继续", "", func() { a.runGitOperation("revert", "--continue") }),
+				item("Revert：中止", "", func() { a.runGitOperation("revert", "--abort") }),
+			}},
 		}},
 		{Label: "任务", Submenu: []*mygo.MenuItem{
 			item("运行命令…", "", func() { a.sidebar = true; a.section = "tasks" }),

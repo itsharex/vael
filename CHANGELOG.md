@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.9.5
+
+- **运行配置与测试**：任务面板可以保存按项目区分的命名运行配置，并从 Go、Cargo、Python、Makefile 与 `package.json` 发现常见构建／测试命令；测试输出解析为通过／失败／跳过列表（Go、TAP、pytest），带文件位置的条目可直接跳转。
+- **Agent 工具与隔离工作区**：`vael --mcp-stdio [--project DIR]` 向外部 Agent 暴露只读的项目文件读取、全文搜索、符号搜索、Git 状态与差异工具；本地 ACP Agent 的新会话会自动接入该服务。Agent 新会话可选**隔离 Worktree**：每个会话使用独立分支与工作目录；Git 菜单与底部 Worktree 面板可创建、打开和移除 worktree，移除遵循 Git 对未提交更改的保护，分支保留。
+- **Dev Container 与端口转发**：环境菜单可读取 `.devcontainer/devcontainer.json`（支持注释与尾逗号），按 `image`、`build` 或 `dockerComposeFile` 构建、启动或复用容器并打开 `workspaceFolder`，自动转发 `forwardPorts`／`appPort`；新增底部「端口」面板，通过目标环境中的核心把容器或远程主机端口带到本机 `127.0.0.1`，不需要容器安装 `socat`／`nc`（核心 0.9.5）。
+- **Git 操作**：分支菜单可把分支合并到当前分支，或把当前分支变基到所选分支；Git 菜单新增获取所有远程更新，以及 merge／rebase／cherry-pick／revert 的继续、跳过与中止；变更面板显示正在进行的操作并提供对应按钮。
+- **Git Blame 与暂存**：底部 Blame 面板逐行显示提交、作者、日期与源码，点击行可打开对应提交 Diff；新增 Git 暂存面板，可保存包含未跟踪文件的更改、查看记录、在保留暂存区状态的情况下应用、弹出并删除记录。
+- **TODO 与 HTTP Client**：底部 TODO 面板按项目忽略规则扫描 `TODO`／`FIXME`／`XXX` 注释；HTTP Client 运行 `.http`／`.rest` 文件中的请求区块，支持 `@变量` 与 `{{变量}}` 引用，并显示状态码、响应头与正文。
+
 ## 0.9.4
 
 - **调试（DAP）**：调试面板新增断点列表、启用／禁用、条件断点、命中次数与日志断点；支持异常断点、监视与求值表达式、计算选中的代码表达式，以及当前行的变量内联值。断点、监视表达式与内联值偏好随会话保存。

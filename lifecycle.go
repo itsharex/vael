@@ -62,6 +62,37 @@ func (a *app) resetProjectRequests() {
 	if a.searchCancel != nil {
 		a.searchCancel()
 	}
+	if a.todoCancel != nil {
+		a.todoCancel()
+		a.todoCancel = nil
+	}
+	if a.httpCancel != nil {
+		a.httpCancel()
+		a.httpCancel = nil
+	}
+	if a.gitStashCancel != nil {
+		a.gitStashCancel()
+		a.gitStashCancel = nil
+	}
+	a.gitStashRequest++
+	a.gitStashLoading = false
+	a.gitStashes = nil
+	a.gitStashError = ""
+	if a.gitBlameCancel != nil {
+		a.gitBlameCancel()
+		a.gitBlameCancel = nil
+	}
+	a.gitBlameRequest++
+	a.gitBlamePath = ""
+	a.gitBlameLines = nil
+	a.gitBlameLoading = false
+	a.gitBlameError = ""
+	a.httpRequestID++
+	a.httpLoading = false
+	a.todoRequest++
+	a.todoLoading = false
+	a.todoMatches = nil
+	a.todoError = ""
 	a.projectCtx, a.projectCancel = context.WithCancel(context.Background())
 	a.loading = map[string]bool{}
 	a.refreshing, a.gitBusy, a.indexing, a.searching = false, false, false, false

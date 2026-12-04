@@ -533,7 +533,7 @@ func (a *app) snapshot() workspace.Session {
 		Theme: a.themeID, Icons: a.iconID, FontFamily: a.fontFamily, ActivitySize: float32(a.activitySize),
 		AutoSave: a.autoSave, TrimOnSave: a.trimOnSave, FinalNewline: a.finalNewline,
 		FormatOnSave: a.formatOnSave, Minimap: &a.minimap,
-		NoNotify:    !a.notifyAgent,
+		NoNotify: !a.notifyAgent, AgentIsolatedWorktree: a.agentIsolatedWorktree,
 		CommitShare: a.commitShare, LogBranchShare: a.logBranchShare, CompactFolders: a.compactFolders, DiffUnified: a.diffLayout == editor.DiffUnified}
 	s.DebugWatches = append([]string(nil), a.debugWatches...)
 	s.DebugExceptionState = make(map[string]bool, len(a.debugExceptionEnabled))
@@ -624,6 +624,7 @@ func (a *app) applyLayout(s workspace.Session) {
 	a.trimOnSave, a.finalNewline, a.formatOnSave = s.TrimOnSave, s.FinalNewline, s.FormatOnSave
 	a.pageGuide = s.PageGuide
 	a.notifyAgent = !s.NoNotify
+	a.agentIsolatedWorktree = s.AgentIsolatedWorktree
 	a.recentFiles = append([]string(nil), s.Recent...)
 	a.searchPath = s.SearchPath
 	a.savedSearches = append([]workspace.SavedSearch(nil), s.SavedSearches...)

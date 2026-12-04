@@ -40,6 +40,7 @@ type FileBytes struct {
 
 type params struct {
 	Path      string                     `json:"path,omitempty"`
+	Host      string                     `json:"host,omitempty"`
 	URL       string                     `json:"url,omitempty"`
 	Root      string                     `json:"root,omitempty"`
 	Original  string                     `json:"original,omitempty"`
@@ -85,7 +86,7 @@ func (Service) Handle(ctx context.Context, method string, raw json.RawMessage) (
 	case "info":
 		home, err := os.UserHomeDir()
 		return Info{Protocol: ProtocolVersion, Home: home, OS: runtime.GOOS, Arch: runtime.GOARCH, Features: []string{
-			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP, FeatureReadBytes, FeatureWriteBytes, FeatureSearchOptions,
+			FeatureWatch, FeatureStreamRun, FeatureReplace, FeatureSymbols, FeatureClone, FeatureLSP, FeatureDAP, FeatureReadBytes, FeatureWriteBytes, FeatureSearchOptions, FeatureForward,
 		}}, err
 	case "stat":
 		info, err := os.Stat(p.Path)

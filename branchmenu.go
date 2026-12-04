@@ -236,6 +236,14 @@ func (a *app) branchActionsButton(c *ui.Context, p palette, name string, remote,
 					a.branchActionKey, a.branchMenuOpen = "", false
 					a.switchBranch(name)
 				})
+				menuRow(c, p, gitIcon, "合并到当前分支", name, func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.runGitOperation("merge", name)
+				})
+				menuRow(c, p, branchIcon, "将当前分支变基到此分支", name, func() {
+					a.branchActionKey, a.branchMenuOpen = "", false
+					a.runGitOperation("rebase", name)
+				})
 			}
 			menuRow(c, p, pencilIcon, "重命名本地分支…", "", func() {
 				a.branchActionKey, a.branchMenuOpen = "", false

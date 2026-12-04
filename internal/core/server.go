@@ -27,8 +27,10 @@ type Server struct {
 	// lsps are the language servers the streams run.
 	lsps map[uint64]*lspProcess
 	// daps are the debug adapters the streams run, and the sessions they listen on.
-	daps   map[uint64]*dapProcess
-	closed bool
+	daps map[uint64]*dapProcess
+	// forwards are the TCP connections the streams carry for the client.
+	forwards map[uint64]*forwardStream
+	closed   bool
 	// ctx is the life of the server: what the streams it holds last as
 	// long as, not as long as the request that began them.
 	ctx context.Context
@@ -175,6 +177,12 @@ func (s *Server) answer(ctx context.Context, m Message) {
 		return
 	case "dap/tcp":
 		s.dialDAPStream(ctx, m)
+		return
+	case "forward":
+		s.startForwardStream(ctx, m)
+		return
+	case "forward/write":
+		s.writeForward(m)
 		return
 	}
 	result, err := s.service.Handle(ctx, m.Method, m.Params)

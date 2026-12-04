@@ -1166,6 +1166,18 @@ func (a *app) bottomStrip(c *ui.Context, p palette) {
 			a.panelButton(c, p, item, active, func() {
 				a.showBottom = true
 				a.bottomTab = item.ID
+				if item.ID == "worktrees" {
+					a.loadWorktrees()
+				}
+				if item.ID == "stashes" {
+					a.loadGitStashes()
+				}
+				if item.ID == "blame" {
+					a.showGitBlame()
+				}
+				if item.ID == "todo" && !a.todoLoading {
+					a.scanTodos()
+				}
 			})
 		}
 	})
@@ -1375,6 +1387,7 @@ func (a *app) gitView(c *ui.Context, p palette) {
 }
 func (a *app) dialogs(c *ui.Context, p palette) {
 	a.connectionDialog(c, p)
+	a.devcontainerDialog(c, p)
 	if a.prompt != nil {
 		open := true
 		prompt := a.prompt

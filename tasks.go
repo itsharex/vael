@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"vael/internal/workspace"
 )
 
 // task is a command that was run in the project, and what it left behind.
@@ -19,7 +23,20 @@ type task struct {
 	duration int64
 	timedOut bool
 	running  bool
+	isTest   bool
+	tests    []taskTestResult
 }
+
+type taskTestResult struct {
+	Name, Status, Detail string
+	Path                 string
+	Line, Column         int
+}
+
+var (
+	tapTestLine    = regexp.MustCompile(`^(not ok|ok)\s+\d+\s*-\s*(.+?)(?:\s+#\s*(SKIP|TODO).*)?$`)
+	pytestTestLine = regexp.MustCompile(`^(.+?::[^\s]+)\s+(PASSED|FAILED|SKIPPED|XFAIL|XPASS)(?:\s+.*)?$`)
+)
 
 // runNamedTask shows the task panel and runs a command there, as the Go
 // build and test commands do.
@@ -32,10 +49,119 @@ func (a *app) runNamedTask(command string) {
 	a.runTask(command)
 }
 
+func (a *app) saveRunConfiguration() {
+	if a.runConfigurations == nil {
+		a.runConfigurations = workspace.RunConfigurationStore{}
+	}
+	if err := a.runConfigurations.Put(a.root, workspace.RunConfiguration{Name: a.taskConfigName, Command: a.taskCommand, Test: strings.Contains(strings.ToLower(a.taskCommand), "test")}); err != nil {
+		a.message, a.messageKind = err.Error(), "error"
+		return
+	}
+	if err := workspace.SaveRunConfigurations(a.runConfigurationsPath, a.runConfigurations); err != nil {
+		a.message, a.messageKind = "保存运行配置失败："+err.Error(), "error"
+		return
+	}
+	a.message, a.messageKind = "运行配置已保存。", "success"
+}
+
+func (a *app) loadDetectedRunConfigurations() {
+	if a.backend == nil || a.root == "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(a.projectCtx)
+	if a.taskDetectCancel != nil {
+		a.taskDetectCancel()
+	}
+	a.taskDetectCancel = cancel
+	root, generation, backend := a.root, a.generation, a.backend
+	go func() {
+		index, err := backend.Index(ctx, root)
+		configs := map[string]workspace.RunConfiguration{}
+		if err == nil {
+			files := map[string]bool{}
+			for _, name := range index.Files {
+				files[filepath.ToSlash(name)] = true
+			}
+			add := func(name, command string, test bool) {
+				configs[name] = workspace.RunConfiguration{Name: name, Command: command, Test: test}
+			}
+			if files["go.mod"] || files["go.work"] {
+				add("Go: Build", "go build ./...", false)
+				add("Go: Test", "go test ./...", true)
+			}
+			if files["Cargo.toml"] {
+				add("Cargo: Build", "cargo build", false)
+				add("Cargo: Test", "cargo test", true)
+			}
+			if files["pyproject.toml"] || files["pytest.ini"] || files["tox.ini"] {
+				add("Python: Test", "pytest", true)
+			}
+			if files["Makefile"] {
+				add("Make", "make", false)
+			}
+			if files["package.json"] {
+				packagePath := filepath.Join(root, "package.json")
+				text, readErr := backend.Read(ctx, packagePath)
+				if readErr == nil {
+					var packageJSON struct {
+						Scripts map[string]string `json:"scripts"`
+					}
+					if json.Unmarshal([]byte(text), &packageJSON) == nil {
+						manager := "npm"
+						switch {
+						case files["pnpm-lock.yaml"]:
+							manager = "pnpm"
+						case files["yarn.lock"]:
+							manager = "yarn"
+						case files["bun.lock"] || files["bun.lockb"]:
+							manager = "bun"
+						}
+						for script := range packageJSON.Scripts {
+							command := manager + " run " + script
+							if manager == "yarn" {
+								command = "yarn " + script
+							}
+							if manager == "bun" {
+								command = "bun run " + script
+							}
+							if manager == "pnpm" {
+								command = "pnpm " + script
+							}
+							lower := strings.ToLower(script)
+							add("Node: "+script, command, lower == "test" || strings.HasPrefix(lower, "test:") || strings.Contains(lower, "test"))
+						}
+					}
+				}
+			}
+		}
+		ordered := make([]workspace.RunConfiguration, 0, len(configs))
+		for _, config := range configs {
+			ordered = append(ordered, config)
+		}
+		sort.Slice(ordered, func(i, j int) bool { return ordered[i].Name < ordered[j].Name })
+		a.update(func() {
+			if generation != a.generation || ctx.Err() != nil {
+				return
+			}
+			a.detectedRunConfigs = ordered
+			a.taskDetectCancel = nil
+		})
+	}()
+}
+
 // runTask runs a command in the project directory, through the core, so that
 // it runs where the project is: on this machine, or in the environment the
 // editor is connected to.
 func (a *app) runTask(command string) {
+	a.runTaskKind(command, strings.Contains(strings.ToLower(command), "test"))
+}
+
+func (a *app) runTaskConfig(config workspace.RunConfiguration) {
+	a.taskConfigName, a.taskCommand = config.Name, config.Command
+	a.runTaskKind(config.Command, config.Test)
+}
+
+func (a *app) runTaskKind(command string, isTest bool) {
 	if !a.requireProject() {
 		return
 	}
@@ -46,7 +172,7 @@ func (a *app) runTask(command string) {
 	if a.task.running {
 		return
 	}
-	a.task = task{command: command, running: true}
+	a.task = task{command: command, running: true, isTest: isTest}
 	ctx, cancel := context.WithCancel(a.projectCtx)
 	a.taskCancel = cancel
 	generation, root := a.generation, a.root
@@ -81,9 +207,73 @@ func (a *app) runTask(command string) {
 			a.task.code = result.Code
 			a.task.duration = result.Duration
 			a.task.timedOut = result.TimedOut
+			if isTest {
+				a.task.tests = parseTaskTestResults(result.Output)
+			}
 			a.rememberTask(command)
 		})
 	}()
+}
+
+func parseTaskTestResults(output string) []taskTestResult {
+	var results []taskTestResult
+	var active int = -1
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		name, status := "", ""
+		if strings.HasPrefix(trimmed, "# Subtest: ") {
+			results = append(results, taskTestResult{Name: strings.TrimPrefix(trimmed, "# Subtest: "), Status: "运行中"})
+			active = len(results) - 1
+			continue
+		}
+		if match := tapTestLine.FindStringSubmatch(trimmed); match != nil {
+			status = "通过"
+			if match[1] == "not ok" {
+				status = "失败"
+			}
+			if match[3] == "SKIP" || match[3] == "TODO" {
+				status = "跳过"
+			}
+			results = append(results, taskTestResult{Name: match[2], Status: status})
+			active = len(results) - 1
+			continue
+		}
+		if match := pytestTestLine.FindStringSubmatch(trimmed); match != nil {
+			status = "通过"
+			switch match[2] {
+			case "FAILED", "XPASS":
+				status = "失败"
+			case "SKIPPED", "XFAIL":
+				status = "跳过"
+			}
+			results = append(results, taskTestResult{Name: match[1], Status: status})
+			active = len(results) - 1
+			continue
+		}
+		for _, marker := range []struct{ text, status string }{{"--- PASS:", "通过"}, {"--- FAIL:", "失败"}, {"--- SKIP:", "跳过"}} {
+			if strings.HasPrefix(trimmed, marker.text) {
+				fields := strings.Fields(strings.TrimPrefix(trimmed, marker.text))
+				if len(fields) > 0 {
+					name, status = fields[0], marker.status
+				}
+				break
+			}
+		}
+		if name != "" {
+			results = append(results, taskTestResult{Name: name, Status: status})
+			active = len(results) - 1
+			continue
+		}
+		if active >= 0 {
+			if path, lineNumber, column, ok := taskLocation(trimmed); ok && results[active].Path == "" {
+				results[active].Path, results[active].Line, results[active].Column = path, lineNumber, column
+				results[active].Detail = trimmed
+			} else if trimmed != "" && (strings.HasPrefix(trimmed, "Error") || strings.HasPrefix(trimmed, "---")) && results[active].Detail == "" {
+				results[active].Detail = trimmed
+			}
+		}
+	}
+	return results
 }
 
 // tailOf keeps the last lines of a task's output, so that a noisy command
@@ -156,6 +346,38 @@ func (a *app) taskView(c *ui.Context, p palette) {
 			a.task = task{}
 		}
 	})
+	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.TextInput(c, &a.taskConfigName).FillWidth().Placeholder("配置名称").Label("运行配置名称")
+		if quiet(c, "保存配置", a.task.running, p) {
+			a.saveRunConfiguration()
+		}
+	})
+	if len(a.detectedRunConfigs) > 0 {
+		ui.Text(c, "检测到的运行配置").FontSize(11).FontWeight(650).TextColor(p.muted).Padding(6, 0, 0, 0)
+		ui.Scroll(c).FillWidth().MaxHeight(120).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				for _, config := range a.detectedRunConfigs {
+					config := config
+					if quietRow(c, config.Name, false, p).Tooltip(config.Command).Clicked() {
+						a.runTaskConfig(config)
+					}
+				}
+			})
+		})
+	}
+	if configs := a.runConfigurations[a.root]; len(configs) > 0 {
+		ui.Text(c, "项目运行配置").FontSize(11).FontWeight(650).TextColor(p.muted).Padding(6, 0, 0, 0)
+		ui.Scroll(c).FillWidth().MaxHeight(100).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				for _, config := range configs {
+					config := config
+					if quietRow(c, config.Name, a.task.running, p).Tooltip(config.Command).Clicked() {
+						a.runTaskConfig(config)
+					}
+				}
+			})
+		})
+	}
 	if len(a.taskHistory) > 0 {
 		ui.Text(c, "最近运行").FontSize(11).FontWeight(650).TextColor(p.muted).Padding(6, 0, 0, 0)
 		ui.Scroll(c).FillWidth().MaxHeight(120).Children(func() {
@@ -195,6 +417,34 @@ func (a *app) taskView(c *ui.Context, p palette) {
 			color = p.warn
 		}
 		ui.Text(c, status).FontSize(11).TextColor(color)
+	}
+	if a.task.isTest && len(a.task.tests) > 0 {
+		passed, failed, skipped := 0, 0, 0
+		for _, result := range a.task.tests {
+			switch result.Status {
+			case "通过":
+				passed++
+			case "失败":
+				failed++
+			case "跳过":
+				skipped++
+			}
+		}
+		ui.Text(c, fmt.Sprintf("测试 · %d 通过 · %d 失败 · %d 跳过", passed, failed, skipped)).FontSize(11).FontWeight(650).TextColor(p.text).Padding(5, 0, 0, 0)
+		ui.Scroll(c).FillWidth().MaxHeight(110).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				for _, result := range a.task.tests {
+					result := result
+					label := result.Status + "  " + result.Name
+					if result.Detail != "" {
+						label += "  ·  " + result.Detail
+					}
+					if quietRow(c, label, false, p).Tooltip(result.Path).Clicked() && result.Path != "" {
+						a.openTaskLocation(result.Path, result.Line, result.Column)
+					}
+				}
+			})
+		})
 	}
 	if a.task.output != "" {
 		lines, truncated := taskOutputLines(a.task.output)

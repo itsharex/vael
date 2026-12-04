@@ -120,6 +120,11 @@ type app struct {
 	dockerContainersError            string
 	dockerContainersVersion          int
 	reconnectTimer                   *time.Timer
+	forwards                         []*portForward
+	forwardLocal, forwardRemote      string
+	forwardHost                      string
+	pendingForwardPorts              []int
+	devcontainerPrompt               *devcontainerPrompt
 	reconnectAttempt                 int
 	reconnectOff                     bool
 	connectForReconnect              func(context.Context, core.Connection) (*core.Client, error)
@@ -170,8 +175,14 @@ type app struct {
 	deleteTarget                     string
 	task                             task
 	taskCommand                      string
+	taskConfigName                   string
+	detectedRunConfigs               []workspace.RunConfiguration
+	runConfigurations                workspace.RunConfigurationStore
+	gitOperation                     string
+	gitOperationRequest              int
 	taskHistory                      []string
 	taskCancel                       context.CancelFunc
+	taskDetectCancel                 context.CancelFunc
 	symbols                          []workspace.Symbol
 	symbolsLoading                   bool
 	symbolCancel                     context.CancelFunc
@@ -228,6 +239,10 @@ type app struct {
 	bottomTab                        string
 	section, filter, message, commit string
 	repo                             *workspace.Repository
+	worktrees                        []workspace.Worktree
+	worktreesLoading                 bool
+	worktreesError                   string
+	worktreeBranchInput              string
 	gitError                         string
 	branches                         []string
 	branchesLoading                  bool
@@ -262,6 +277,7 @@ type app struct {
 	logBranchHidden                  bool
 	agents                           workspace.Agents
 	agentsPath                       string
+	runConfigurationsPath            string
 	chats                            workspace.Chats
 	chatsPath                        string
 	plugins                          []*plugin
@@ -350,6 +366,31 @@ type app struct {
 	lspCmd                           map[string]*string
 	debug                            *dapSession
 	debugLog                         []string
+	todoMatches                      []workspace.SearchMatch
+	todoLoading                      bool
+	todoError                        string
+	todoCancel                       context.CancelFunc
+	todoRequest                      int
+	httpResponse                     string
+	httpStatus                       string
+	httpRequestURL                   string
+	httpDuration                     int64
+	httpLoading                      bool
+	httpError                        string
+	httpCancel                       context.CancelFunc
+	httpRequestID                    int
+	gitStashes                       []gitStash
+	gitStashMessage                  string
+	gitStashLoading                  bool
+	gitStashError                    string
+	gitStashCancel                   context.CancelFunc
+	gitStashRequest                  int
+	gitBlamePath                     string
+	gitBlameLines                    []gitBlameLine
+	gitBlameLoading                  bool
+	gitBlameError                    string
+	gitBlameCancel                   context.CancelFunc
+	gitBlameRequest                  int
 	debugBreaks                      dapBreaks
 	debugBreakpointOptions           map[string]map[int]workspace.DebugBreakpoint
 	debugBreakpointEditorOpen        bool
@@ -414,6 +455,7 @@ type app struct {
 	agentStarting                    bool
 	agentPanelActive                 bool
 	agentNewOpen                     bool
+	agentIsolatedWorktree            bool
 	chatTabs                         []*chatTab
 	chatSel, chatSeq                 int
 	chatListQuery                    string
@@ -614,12 +656,16 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 		a.closeHTMLPreview(tab)
 	}
 	a.root, a.tabs, a.terms = root, nil, nil
+	a.closeAllForwards()
+	a.detectedRunConfigs = nil
+	a.loadDetectedRunConfigurations()
 	a.splitPreviewPath = ""
 	a.selected, a.termSelected = -1, -1
 	a.clearHistory()
 	a.entries, a.expanded, a.loading = map[string][]workspace.Entry{}, map[string]bool{root: true}, map[string]bool{}
 	a.forgetFileStamps()
 	a.repo, a.refreshing, a.gitBusy = nil, false, false
+	a.worktrees, a.worktreesLoading, a.worktreesError = nil, false, ""
 	a.cancelReconnectTimer()
 	a.branches, a.commits, a.branchOpen = nil, nil, false
 	a.commitMore, a.commitQuery = false, ""
@@ -648,6 +694,7 @@ func (a *app) useProject(backend *core.Client, connection *core.Connection, root
 	a.refreshGit()
 	a.refreshIndex()
 	a.rememberEnvironment()
+	a.applyPendingForwards()
 	a.watchBackend(backend)
 	go a.watchFiles(a.projectCtx, backend)
 	if a.pendingSession != nil {
@@ -817,6 +864,9 @@ func (a *app) openFileMode(path string, start, end int, preview bool) {
 				if m.Item("添加到对话").Chosen() {
 					a.addSelectionToAgent(tab)
 				}
+				if isHTTPFile(tab.path) && m.Item("运行当前 HTTP 请求").Chosen() {
+					a.runHTTPAtCursor()
+				}
 			}
 			a.placeTab(tab, preview)
 			a.noteRecent(path)
@@ -964,6 +1014,7 @@ func (a *app) refreshGit() {
 			a.refreshing = false
 			a.repo = repo
 			a.gitError = ""
+			a.refreshGitOperation()
 			if err != nil {
 				a.gitError = err.Error()
 			}
@@ -997,9 +1048,22 @@ func (a *app) gitAction(fn func() error) {
 			a.gitBusy = false
 			a.report(err)
 			a.refreshGit()
+			a.refreshGitOperation()
+			if a.bottomTab == "worktrees" {
+				a.worktreesLoading = false
+				a.loadWorktrees()
+			}
 			if a.bottomTab == "git" {
 				a.logLoaded = false
 				a.loadLog()
+			}
+			if a.bottomTab == "stashes" {
+				if a.gitStashCancel != nil {
+					a.gitStashCancel()
+					a.gitStashCancel = nil
+				}
+				a.gitStashLoading = false
+				a.loadGitStashes()
 			}
 		})
 	}()

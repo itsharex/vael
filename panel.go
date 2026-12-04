@@ -93,9 +93,51 @@ var panels = []panel{
 		View: (*app).logView,
 	},
 	{
+		ID: "worktrees", Name: "Worktree", Tip: "面板：Git Worktree", Title: "Git Worktree", Icon: branchIcon,
+		Position: panelBottom, View: (*app).worktreeView,
+	},
+	{
+		ID: "ports", Name: "端口", Tip: "面板：端口转发", Title: "端口转发", Icon: globeIcon,
+		Position: panelBottom, View: (*app).portForwardView,
+		Badge: func(a *app) string {
+			if len(a.forwards) == 0 {
+				return ""
+			}
+			return strconv.Itoa(len(a.forwards))
+		},
+	},
+	{
 		ID: "problems", Name: "问题", Tip: "面板：问题", Title: "问题", Icon: alertIcon,
 		Position: panelBottom, View: (*app).problemView,
 		Badge: func(a *app) string { return a.problemBadge() },
+	},
+	{
+		ID: "todo", Name: "TODO", Tip: "面板：TODO", Title: "TODO", Icon: searchIcon,
+		Position: panelBottom, View: (*app).todoView,
+		Badge: func(a *app) string {
+			if len(a.todoMatches) == 0 {
+				return ""
+			}
+			return strconv.Itoa(len(a.todoMatches))
+		},
+	},
+	{
+		ID: "http-client", Name: "HTTP", Tip: "面板：HTTP Client", Title: "HTTP Client", Icon: globeIcon,
+		Position: panelBottom, View: (*app).httpClientView,
+	},
+	{
+		ID: "stashes", Name: "暂存", Tip: "面板：Git 暂存", Title: "Git 暂存", Icon: historyIcon,
+		Position: panelBottom, View: (*app).gitStashView,
+		Badge: func(a *app) string {
+			if len(a.gitStashes) == 0 {
+				return ""
+			}
+			return strconv.Itoa(len(a.gitStashes))
+		},
+	},
+	{
+		ID: "blame", Name: "Blame", Tip: "面板：Git Blame", Title: "Git Blame", Icon: gitIcon,
+		Position: panelBottom, View: (*app).gitBlameView,
 	},
 	{
 		ID: "debug", Name: "调试", Tip: "面板：调试", Title: "调试", Icon: debugIcon,

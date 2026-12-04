@@ -79,11 +79,12 @@ type Session struct {
 	FormatOnSave bool
 	// NoNotify turns off the desktop notification that says an agent
 	// finished a turn while the window was not in front.
-	NoNotify            bool
-	DebugBreakpoints    []DebugBreakpoint
-	DebugWatches        []string
-	DebugExceptionState map[string]bool
-	ShowDebugValues     *bool
+	NoNotify              bool
+	AgentIsolatedWorktree bool
+	DebugBreakpoints      []DebugBreakpoint
+	DebugWatches          []string
+	DebugExceptionState   map[string]bool
+	ShowDebugValues       *bool
 }
 
 func SessionPath() (string, error) {

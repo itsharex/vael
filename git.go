@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -347,4 +348,87 @@ func (a *app) gitRemote(args ...string) {
 		_, err := a.backend.Git(a.projectCtx, root, args...)
 		return err
 	})
+}
+
+// runGitOperation runs an integration action against a named branch. The
+// operation remains a normal Git operation, so hooks, config and conflict
+// markers behave as they do in the terminal.
+func (a *app) runGitOperation(kind string, branch ...string) {
+	if a.repo == nil {
+		return
+	}
+	switch kind {
+	case "merge", "rebase", "cherry-pick", "revert":
+	default:
+		return
+	}
+	args := []string{kind}
+	if len(branch) > 0 {
+		argument := strings.TrimSpace(branch[0])
+		if argument == "" {
+			return
+		}
+		if strings.HasPrefix(argument, "--") {
+			switch argument {
+			case "--continue", "--abort":
+			case "--skip":
+				if kind != "rebase" && kind != "cherry-pick" {
+					return
+				}
+			default:
+				return
+			}
+			if a.gitOperation != kind {
+				return
+			}
+		} else if len(branch) > 1 || argument == "." || strings.HasPrefix(argument, "-") || strings.ContainsAny(argument, "\r\n\x00") {
+			return
+		}
+		args = append(args, argument)
+	}
+	if len(args) == 1 {
+		return
+	}
+	root := a.repo.Root
+	a.gitAction(func() error {
+		_, err := a.backend.Git(a.projectCtx, root, args...)
+		return err
+	})
+}
+
+func (a *app) refreshGitOperation() {
+	if a.backend == nil || a.root == "" {
+		return
+	}
+	a.gitOperationRequest++
+	request, generation, root, backend := a.gitOperationRequest, a.generation, a.root, a.backend
+	ctx := a.projectCtx
+	go func() {
+		operation := ""
+		for _, marker := range []struct {
+			name string
+			kind string
+		}{{"rebase-merge", "rebase"}, {"rebase-apply", "rebase"}, {"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"}, {"MERGE_HEAD", "merge"}} {
+			path, err := backend.Git(ctx, root, "rev-parse", "--git-path", marker.name)
+			if err != nil {
+				continue
+			}
+			path = strings.TrimSpace(path)
+			if path == "" {
+				continue
+			}
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(root, path)
+			}
+			if _, statErr := backend.Stat(ctx, path); statErr == nil {
+				operation = marker.kind
+				break
+			}
+		}
+		a.update(func() {
+			if request == a.gitOperationRequest && generation == a.generation {
+				a.gitOperation = operation
+			}
+		})
+	}()
 }

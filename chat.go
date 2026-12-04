@@ -14,10 +14,14 @@ import (
 // keeps working unchanged; switching a tab saves and loads them together.
 
 type chatTab struct {
-	id      string
-	title   string
-	agent   string
-	updated string
+	id             string
+	title          string
+	agent          string
+	updated        string
+	isolated       bool
+	worktreePath   string
+	worktreeBranch string
+	worktreeRoot   string
 	// titled says the title is the session's own, from the agent or from
 	// the user's rename; the panel then leaves it alone.
 	titled bool
@@ -220,6 +224,9 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 					if tab.subagent {
 						ui.Icon(c, branchIcon).Size(9, 9).Shrink(0).TextColor(p.warn)
 					}
+					if tab.worktreePath != "" {
+						ui.Icon(c, branchIcon).Size(9, 9).Shrink(0).TextColor(p.accent)
+					}
 					ui.Text(c, tab.title).FontSize(10.5).TextColor(p.text).Grow(1).
 						MinWidth(0).SingleLine().Ellipsis("…")
 					if a.chatMetaOf(tab.state.session, tab.agent).Pinned {
@@ -235,8 +242,17 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 						a.chatClose(i)
 					}
 				})
-				b.Tooltip(tab.title)
+				tooltip := tab.title
+				if tab.worktreePath != "" {
+					tooltip += "\n隔离 worktree：" + tab.worktreePath
+				}
+				b.Tooltip(tooltip)
 				b.ContextMenu(func(m *ui.Menu) {
+					if tab.worktreePath != "" {
+						if m.Item("移除隔离 worktree…").Chosen() {
+							a.removeChatWorktree(tab)
+						}
+					}
 					if m.Item("重命名对话…").Chosen() {
 						a.chatRename = &chatRenamePrompt{tab: tab, session: tab.state.session, value: tab.title}
 					}
@@ -267,9 +283,14 @@ func (a *app) agentChatTabs(c *ui.Context, p palette) {
 }
 
 func (a *app) chatNew() {
+	a.chatNewWithIsolation(a.agentIsolatedWorktree)
+}
+
+func (a *app) chatNewWithIsolation(isolated bool) {
 	a.ensureChats()
 	a.chatSave()
 	tab := &chatTab{id: a.nextChatID(), title: "新对话", agent: a.chosenAgentName(), updated: time.Now().Format(time.RFC3339)}
+	tab.isolated = isolated
 	tab.state = blankChatState()
 	a.chatTabs = append(a.chatTabs, tab)
 	a.chatActivate(len(a.chatTabs) - 1)

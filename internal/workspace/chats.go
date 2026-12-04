@@ -9,12 +9,15 @@ import (
 // name the user gave it, and whether it is pinned above the others.
 // https://github.com/dstrml/wu
 type Chat struct {
-	Title         string `json:"title,omitempty"`
-	Pinned        bool   `json:"pinned,omitempty"`
-	CreatedByVael bool   `json:"createdByVael,omitempty"`
-	Agent         string `json:"agent,omitempty"`
-	SessionID     string `json:"sessionId,omitempty"`
-	UpdatedAt     string `json:"updatedAt,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Pinned         bool   `json:"pinned,omitempty"`
+	CreatedByVael  bool   `json:"createdByVael,omitempty"`
+	Agent          string `json:"agent,omitempty"`
+	SessionID      string `json:"sessionId,omitempty"`
+	UpdatedAt      string `json:"updatedAt,omitempty"`
+	WorktreePath   string `json:"worktreePath,omitempty"`
+	WorktreeBranch string `json:"worktreeBranch,omitempty"`
+	WorktreeRoot   string `json:"worktreeRoot,omitempty"`
 }
 
 // Chats are the conversations of the agent, by the session ID the agent

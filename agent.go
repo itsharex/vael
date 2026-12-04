@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -101,9 +103,39 @@ func (a *app) startAgent() {
 	a.agentStatus = "启动中…"
 	a.agentLines = append(a.agentLines,
 		agentLine{Kind: "note", Text: "启动 " + chosen.Name + "…"})
-	name, command, cwd := chosen.Name, chosen.Command, a.root
+	name, command, projectRoot := chosen.Name, chosen.Command, a.root
+	worktreeBackend := a.backend
+	worktreePath, worktreeBranch := tab.worktreePath, tab.worktreeBranch
+	if tab.isolated && tab.worktreePath == "" {
+		a.agentStatus = "正在创建隔离 worktree…"
+	}
 	connection := a.connection
 	go func() {
+		cwd := projectRoot
+		if tab.isolated {
+			if worktreePath == "" {
+				var worktreeErr error
+				worktreePath, worktreeBranch, worktreeErr = createAgentWorktree(ctx, worktreeBackend, projectRoot, tab.id)
+				if worktreeErr != nil {
+					a.update(func() {
+						if run == a.agentRun {
+							a.agentStarting, a.agentStatus, a.agentCancel = false, "worktree 创建失败", nil
+							a.agentLines = append(a.agentLines, agentLine{Kind: "error", Text: worktreeErr.Error()})
+						}
+					})
+					cancel()
+					return
+				}
+			}
+			cwd = worktreePath
+			a.update(func() {
+				tab.worktreePath, tab.worktreeBranch, tab.worktreeRoot = worktreePath, worktreeBranch, projectRoot
+				if a.bottomTab == "worktrees" {
+					a.worktreesLoading = false
+					a.loadWorktrees()
+				}
+			})
+		}
 		handler := func(message acpMessage) { a.incomingAgent(run, message) }
 		var conn *acpConn
 		var err error
@@ -149,8 +181,21 @@ func (a *app) startAgent() {
 		}, &init)
 		var session acpSession
 		if err == nil {
+			mcpServers := []any{}
+			// The embedded MCP server runs on the same host as the ACP Agent.
+			// A local Vael executable is available here; remote Agents need a
+			// separately installed Vael CLI and are left without this server.
+			if connection == nil {
+				if executable, executableErr := os.Executable(); executableErr == nil {
+					mcpServers = append(mcpServers, map[string]any{
+						"name": "vael", "command": executable,
+						"args": []string{"--mcp-stdio", "--project", cwd},
+						"env":  map[string]string{},
+					})
+				}
+			}
 			err = conn.call(ctx, "session/new", map[string]any{
-				"cwd": cwd, "mcpServers": []any{},
+				"cwd": cwd, "mcpServers": mcpServers,
 			}, &session)
 		}
 		a.update(func() {
@@ -177,6 +222,11 @@ func (a *app) startAgent() {
 				a.agentSession = session.SessionID
 				a.agentActiveName = name
 				a.markChatCreated(session.SessionID, name)
+				if tab.worktreePath != "" {
+					meta := a.chatMetaOf(session.SessionID, name)
+					meta.WorktreePath, meta.WorktreeBranch, meta.WorktreeRoot = tab.worktreePath, tab.worktreeBranch, tab.worktreeRoot
+					a.setChatMeta(session.SessionID, meta, name)
+				}
 				a.agentCanLoad = init.AgentCapabilities.LoadSession
 				a.agentCanList = init.canListSessions()
 				a.agentCanFork = init.canForkSessions()
@@ -281,6 +331,14 @@ func (a *app) agentNewChatButton(c *ui.Context, p palette) {
 // agentTypeMenu is the floating panel of the agent types.
 func (a *app) agentTypeMenu(c *ui.Context, p palette) {
 	ui.Column(c).Width(280).Padding(6).Gap(2).Children(func() {
+		label := "新会话使用隔离 worktree"
+		if a.agentIsolatedWorktree {
+			label += " · 已启用"
+		}
+		a.agentMenuItem(c, p, branchIcon, label, func() {
+			a.agentIsolatedWorktree = !a.agentIsolatedWorktree
+		})
+		ui.Divider(c).Margin(4, 0)
 		if len(a.agents.Items) == 0 {
 			ui.Text(c, "还没有配置 Agent").FontSize(11).TextColor(p.muted).Padding(6, 8)
 		}
@@ -314,6 +372,38 @@ func (a *app) agentTypeMenu(c *ui.Context, p palette) {
 			a.settingsOpen, a.settingsSection = true, settingsAgent
 		})
 	})
+}
+
+func (a *app) removeChatWorktree(tab *chatTab) {
+	if tab == nil || tab.worktreePath == "" || a.gitBusy {
+		return
+	}
+	if filepath.Clean(a.root) == filepath.Clean(tab.worktreePath) || tab.state.session == a.agentSession && a.agentConn != nil {
+		a.message, a.messageKind = "请先切换离开或停止正在使用此 worktree 的 Agent，再移除。", "error"
+		return
+	}
+	root, path, backend := tab.worktreeRoot, tab.worktreePath, a.backend
+	if root == "" {
+		root = a.root
+	}
+	a.gitBusy = true
+	go func() {
+		err := removeAgentWorktree(context.Background(), backend, root, path)
+		a.update(func() {
+			a.gitBusy = false
+			if err != nil {
+				a.message, a.messageKind = "移除 worktree 失败："+err.Error(), "error"
+				return
+			}
+			tab.worktreePath, tab.worktreeBranch, tab.worktreeRoot, tab.isolated = "", "", "", false
+			if tab.state.session != "" {
+				meta := a.chatMetaOf(tab.state.session, tab.agent)
+				meta.WorktreePath, meta.WorktreeBranch, meta.WorktreeRoot = "", "", ""
+				a.setChatMeta(tab.state.session, meta, tab.agent)
+			}
+			a.message, a.messageKind = "隔离 worktree 已移除；分支仍保留。", "success"
+		})
+	}()
 }
 
 // shortPath is the last part of a path, for the notes of the panel.
@@ -1232,7 +1322,10 @@ func (a *app) restartAgentSession() {
 	tab := a.chatActive()
 	a.chatSave()
 	a.agentRun++
-	conn, cwd := a.agentConn, a.root
+	conn, projectRoot := a.agentConn, a.root
+	backend, tab := a.backend, tab
+	worktreePath, worktreeBranch := tab.worktreePath, tab.worktreeBranch
+	connection := a.connection
 	run := a.agentRun
 	a.agentSession = ""
 	a.resetAgentUsage()
@@ -1240,8 +1333,42 @@ func (a *app) restartAgentSession() {
 	go func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
+		cwd := projectRoot
+		if tab.isolated {
+			if worktreePath == "" {
+				var worktreeErr error
+				worktreePath, worktreeBranch, worktreeErr = createAgentWorktree(ctx, backend, projectRoot, tab.id)
+				if worktreeErr != nil {
+					a.update(func() {
+						if run == a.agentRun && a.agentConn == conn {
+							a.agentStatus = "worktree 创建失败"
+							a.agentLines = append(a.agentLines, agentLine{Kind: "error", Text: worktreeErr.Error()})
+						}
+					})
+					return
+				}
+			}
+			cwd = worktreePath
+			a.update(func() {
+				tab.worktreePath, tab.worktreeBranch, tab.worktreeRoot = worktreePath, worktreeBranch, projectRoot
+				if a.bottomTab == "worktrees" {
+					a.worktreesLoading = false
+					a.loadWorktrees()
+				}
+			})
+		}
+		mcpServers := []any{}
+		if connection == nil {
+			if executable, executableErr := os.Executable(); executableErr == nil {
+				mcpServers = append(mcpServers, map[string]any{
+					"name": "vael", "command": executable,
+					"args": []string{"--mcp-stdio", "--project", cwd},
+					"env":  map[string]string{},
+				})
+			}
+		}
 		var session acpSession
-		err := conn.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &session)
+		err := conn.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": mcpServers}, &session)
 		a.update(func() {
 			if run != a.agentRun || a.agentConn != conn {
 				return
@@ -1252,8 +1379,18 @@ func (a *app) restartAgentSession() {
 				return
 			}
 			a.chatWithTab(tab, func() {
+				tab.worktreePath, tab.worktreeBranch, tab.worktreeRoot = worktreePath, worktreeBranch, projectRoot
+				if worktreePath != "" && a.bottomTab == "worktrees" {
+					a.worktreesLoading = false
+					a.loadWorktrees()
+				}
 				a.agentSession = session.SessionID
 				a.markChatCreated(session.SessionID, a.chosenAgentName())
+				if worktreePath != "" {
+					meta := a.chatMetaOf(session.SessionID, a.chosenAgentName())
+					meta.WorktreePath, meta.WorktreeBranch, meta.WorktreeRoot = worktreePath, worktreeBranch, projectRoot
+					a.setChatMeta(session.SessionID, meta, a.chosenAgentName())
+				}
 				a.agentConfig = session.ConfigOptions
 				a.agentModes = session.Modes.AvailableModes
 				a.agentModeID = session.Modes.CurrentModeID
